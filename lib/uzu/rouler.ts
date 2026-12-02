@@ -1,6 +1,6 @@
 "use client"
-// « Où rouler ? » étape 2 — partenaires de roulage (script uzu-14b). Tout passe par des fonctions serveur :
-// les règles de visibilité, de majorité, de blocage et de limites sont vérifiées côté serveur.
+// « Où rouler ? » étapes 2 et 3 — partenaires et propositions de roulage (scripts uzu-14b et uzu-14c). Tout passe par
+// des fonctions serveur : visibilité, majorité, blocage, quotas, versions et revérification sont contrôlés côté serveur.
 import { uzu } from "./client"
 import type { DirDisc } from "./directory"
 
@@ -23,7 +23,7 @@ export type RoulerMe = { now: string; minor: boolean; name: string; belt: Belt |
 export type Partner = {
   handle: string; name: string; belt: Belt | null; years: number | null; club: string | null; commune: string; dep: string; band: string; tz: string; is_travel: boolean
   starts_at: string; ends_at: string; common_start: string; common_end: string; common_minutes: number
-  disciplines: DirDisc[]; intensities: Intensity[]; places: Place[]; note: string
+  disciplines: DirDisc[]; intensities: Intensity[]; places: Place[]; note: string; pending?: boolean
 }
 export type PartnerSearch = {
   need?: "activate" | "adult" | "paused" | "visible"; commune?: { insee: string; nom: string; dep: string; tz: string }; radius?: number
@@ -41,7 +41,8 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   } catch (e) { return { ok: false, msg: /failed to fetch|network/i.test((e as Error).message || "") ? "Pas de réseau : réessaie avec une connexion" : (e as Error).message || "Réseau indisponible" } }
 }
 
-export const INT_LBL: Record<Intensity, string> = { technique: "Technique", modere: "Modéré", intense: "Intense" }
+// Libellés validés le 2/12/2026 (valeurs techniques de l'étape 2 conservées)
+export const INT_LBL: Record<Intensity, string> = { technique: "Technique / léger", modere: "Modéré", intense: "Préparation compétition" }
 export const PLACE_LBL: Record<Place, string> = { club: "Dans un club", open_mat: "Open mat", a_convenir: "À convenir" }
 export const VIS_LBL: Record<Visibility, string> = { hidden: "Personne", clubs: "Mes clubs", uzu: "Tout UZU" }
 export const BELTS: Belt[] = ["blanche", "bleue", "violette", "marron", "noire"]
@@ -71,6 +72,89 @@ export const roulerUnblock = (key: string) => rpc<boolean>("rouler_unblock", { p
 export const roulerReport = (handle: string, reason: string, details: string) => rpc<boolean>("rouler_report", { p_handle: handle, p_reason: reason, p_details: details.trim().slice(0, 500) })
 export const roulerAdminReports = async (status: string | null) => arr(await rpc<RoulerReport[]>("rouler_admin_reports", { p_status: status }))
 export const roulerAdminResolve = (key: string, decision: "keep" | "restore" | "dismiss") => rpc<boolean>("rouler_admin_resolve", { p_key: key, p_decision: decision })
+
+// ---------------------------------------------------------------- Étape 3 : propositions de roulage
+export type RollDisc = "jjb_gi" | "grappling_nogi" | "both"
+export type Intention = "decouverte" | "technique" | "drilling" | "reprise" | "libre" | "competition"
+export type RollState = "pending" | "confirmed" | "declined" | "withdrawn" | "expired" | "cancelled" | "done"
+export type PlaceCat = "club" | "dojo" | "salle_combat" | "salle_multisport" | "gymnase" | "complexe" | "fitness"
+export type RollPlace = { mode: "tbd" } | {
+  mode: "uzu" | "ext"; source: "uzu" | "data_es" | "osm"; name: string; category: PlaceCat; address: string; city: string; lat: number | null; lon: number | null
+  hours: string; url: string; external: boolean; slug: string | null; listed: boolean; km: number | null
+}
+export type RollCheck = { k: "horaire" | "securite" | "creneau" | "disponible" | "lieu"; ok: boolean }
+export type RollWindow = { start: string; end: string; tz: string; disciplines: DirDisc[]; intensities: Intensity[] }
+export type Roll = {
+  id: string; version: number; state: RollState; reason: string | null; role: "author" | "target"; opened_by_me: boolean; closed_by_me: boolean
+  other: { name: string; belt: Belt | null; years: number | null; club: string | null }
+  starts_at: string; ends_at: string; tz: string; minutes: number; min_minutes: number; discipline: RollDisc; intensity: Intensity; intention: Intention
+  counters: number; counters_left: number; place: RollPlace
+  can: { accept: boolean; counter: boolean; decline: boolean; withdraw: boolean; cancel: boolean; share: boolean; log: boolean }
+  phone: { mine: string | null; other: string | null }; logged: boolean; created_at: string; confirmed_at: string | null; closed_at: string | null
+  checks?: RollCheck[] | null; window?: RollWindow | null
+}
+export type Rolls = { now: string; items: Roll[]; to_answer: number; upcoming: number }
+// Lieu choisi : club de l'annuaire, établissement extérieur signé par le site, ou « à convenir »
+export type ExtPlace = { source: "data_es" | "osm"; ref: string; name: string; category: PlaceCat; address: string; city: string; insee: string; lat: string; lon: string; hours: string; url: string; exp: string; sig: string; km: number }
+export type PlacePick = { mode: "tbd" } | { mode: "uzu"; slug: string; name: string; commune: string; band: string } | ({ mode: "ext" } & ExtPlace)
+export type Terms = { start: string; minutes: number; discipline: RollDisc; intensity: Intensity; intention: Intention; place: PlacePick }
+
+export const INTENT_LBL: Record<Intention, string> = { decouverte: "Découverte", technique: "Travail technique", drilling: "Drilling", reprise: "Reprise progressive", libre: "Roulage libre", competition: "Préparation compétition" }
+export const RDISC_LBL: Record<RollDisc, string> = { jjb_gi: "Gi", grappling_nogi: "No-Gi", both: "Gi et No-Gi" }
+export const STATE_LBL: Record<RollState, string> = { pending: "En attente", confirmed: "Confirmé", declined: "Refusé", withdrawn: "Retiré", expired: "Expiré", cancelled: "Annulé", done: "Terminé" }
+export const CAT_LBL: Record<PlaceCat, string> = { club: "Club ou open mat", dojo: "Dojo / salle d'arts martiaux", salle_combat: "Salle de sports de combat", salle_multisport: "Salle multisports",
+  gymnase: "Gymnase", complexe: "Complexe sportif", fitness: "Salle de fitness / musculation" }
+export const CHECK_LBL: Record<RollCheck["k"], string> = { horaire: "L'horaire n'a pas commencé", securite: "Vous pouvez toujours être mis en relation", creneau: "Le créneau couvre toujours l'horaire",
+  disponible: "Aucun autre roulage confirmé sur ce moment", lieu: "Le lieu est toujours disponible" }
+export const EXPIRE_LBL: Record<string, string> = { timeout: "Personne n'a répondu avant le début.", slot: "Le créneau ne couvre plus cet horaire.", busy: "L'un de vous a déjà un roulage confirmé sur ce moment.",
+  safety: "La mise en relation n'est plus possible.", place: "Le lieu n'est plus disponible.", profile: "Le profil de roulage a été désactivé.", account: "Le compte a été supprimé." }
+export const ROLL_MINUTES = [30, 45, 60, 75, 90, 105, 120]
+export const PLACE_WARNING = "Assurez-vous que l'établissement autorise cette pratique, dispose d'un espace adapté et que vous bénéficiez des droits d'accès nécessaires. UZU facilite la mise en relation entre pratiquants, mais ne réserve pas les installations sportives."
+
+const placeArg = (p: PlacePick) => p.mode === "tbd" ? { mode: "tbd" } : p.mode === "uzu" ? { mode: "uzu", slug: p.slug }
+  : { mode: "ext", source: p.source, ref: p.ref, name: p.name, category: p.category, address: p.address, city: p.city, insee: p.insee, lat: p.lat, lon: p.lon, hours: p.hours, url: p.url, exp: p.exp, sig: p.sig }
+const termsArg = (t: Terms, minMinutes: number) => ({ start: t.start, minutes: t.minutes, min_minutes: minMinutes, discipline: t.discipline, intensity: t.intensity, intention: t.intention, place: placeArg(t.place), place_ack: true })
+export const newKey = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, "0")).join("") }
+type RollOk = { ok: boolean; roll: Roll; reason?: string; checks?: RollCheck[] }
+export const roulerPropose = (handle: string, t: Terms, minMinutes: number, key: string) => rpc<RollOk>("rouler_propose", { p_handle: handle, p: { ...termsArg(t, minMinutes), client_key: key } })
+export const roulerCounter = (id: string, version: number, t: Terms, key: string) => rpc<RollOk>("rouler_counter", { p_id: id, p: { ...termsArg(t, 30), version, client_key: key } })
+export const roulerAccept = (id: string, version: number) => rpc<RollOk>("rouler_accept", { p_id: id, p_version: version, p_place_ack: true })
+export const roulerDecline = (id: string, version: number) => rpc<RollOk>("rouler_decline", { p_id: id, p_version: version })
+export const roulerWithdraw = (id: string, version: number) => rpc<RollOk>("rouler_withdraw", { p_id: id, p_version: version })
+export const roulerCancel = (id: string) => rpc<RollOk>("rouler_cancel", { p_id: id })
+export const roulerRolls = async (): Promise<R<Rolls>> => { const r = await rpc<Rolls>("rouler_rolls"); return r.ok && (!r.data || !Array.isArray(r.data.items)) ? { ok: false, msg: "Les propositions de roulage ne sont pas encore disponibles" } : r }
+export const roulerRoll = (id: string) => rpc<Roll>("rouler_roll", { p_id: id })
+export const roulerShareContact = (id: string, phone: string) => rpc<RollOk>("rouler_share_contact", { p_id: id, p_phone: phone })
+export const roulerUnshareContact = (id: string) => rpc<RollOk>("rouler_unshare_contact", { p_id: id })
+export const roulerMarkLogged = (id: string) => rpc<{ date: string; minutes: number; type: string; note: string }>("rouler_mark_logged", { p_id: id })
+export const roulerNotifGet = () => rpc<{ available: boolean; on: boolean }>("rouler_notif_get")
+export const roulerNotifSet = (on: boolean) => rpc<{ available: boolean; on: boolean }>("rouler_notif_set", { p_on: on })
+
+/** Établissements sportifs hors annuaire UZU (Data ES + OpenStreetMap), par le site : résultats signés. */
+export async function searchExtPlaces(insee: string, q: string): Promise<R<{ places: ExtPlace[]; sources: { data_es: boolean; osm: boolean }; attribution: string }>> {
+  try {
+    const { data } = await uzu().auth.getSession()
+    const token = data.session?.access_token
+    if (!token) return { ok: false, msg: "Connexion requise" }
+    const r = await fetch("/api/places/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ insee, q: q.trim().slice(0, 60) }), cache: "no-store" })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) return { ok: false, msg: (j as { error?: string }).error || "Recherche d'établissements indisponible" }
+    return { ok: true, data: { places: Array.isArray(j.places) ? j.places : [], sources: j.sources || { data_es: false, osm: false }, attribution: String(j.attribution || "") } }
+  } catch { return { ok: false, msg: "Pas de réseau : réessaie avec une connexion" } }
+}
+/** Débuts possibles : chaque quart d'heure (heure du lieu) du temps commun, plus son début réel s'il est à venir (ex. 18:07). */
+export function startOptions(winStart: string, winEnd: string, tz: string, minMinutes = 30): string[] {
+  const a = Date.parse(winStart), b = Date.parse(winEnd), now = serverNow().getTime(), out: number[] = []
+  if (a > now + 60000 && b - a >= minMinutes * 60000) out.push(a)
+  // Premier quart d'heure local après le début (les fuseaux de France ont des décalages entiers en heures)
+  const m = Number(fmtTime(new Date(a), tz).split(":")[1]), first = a - (m % 15) * 60000 - (a % 60000) + (m % 15 ? 15 * 60000 : 0)
+  for (let t = first; t + minMinutes * 60000 <= b; t += 15 * 60000) if (t > now + 60000 && !out.includes(t)) out.push(t)
+  return out.sort((x, y) => x - y).map(t => new Date(t).toISOString())
+}
+export const telHref = (p: string) => "tel:" + p.replace(/[^+0-9]/g, "")
+export const routeHref = (pl: RollPlace) => pl.mode === "tbd" ? "" : pl.lat != null && pl.lon != null
+  ? `https://www.google.com/maps/dir/?api=1&destination=${pl.lat},${pl.lon}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([pl.name, pl.address, pl.city].filter(Boolean).join(", "))}`
+export const mapEmbed = (lat: number, lon: number) => { const d = 0.006; return `https://www.openstreetmap.org/export/embed.html?bbox=${lon - d},${lat - d},${lon + d},${lat + d}&layer=mapnik&marker=${lat},${lon}` }
 
 // ---------------------------------------------------------------- Heures
 // Toutes les heures s'affichent à l'heure du lieu de roulage (fuseau renvoyé par le serveur).

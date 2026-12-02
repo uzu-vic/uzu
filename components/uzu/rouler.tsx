@@ -1,17 +1,18 @@
 "use client"
-// « Où rouler ? » étape 2 — volet Partenaires : profil de roulage, créneaux précis, recherche par temps en commun,
-// déplacement, blocage, signalement. Invisible par défaut ; l'écran n'affiche que ce que le serveur renvoie
+// « Où rouler ? » étapes 2 et 3 — volet Partenaires : profil de roulage, créneaux précis, recherche par temps en commun,
+// déplacement, blocage, signalement ; propositions de roulage (rouler-rolls.tsx). Invisible par défaut ; l'écran n'affiche que ce que le serveur renvoie
 // (aucun identifiant de compte). Les heures sont celles du lieu de roulage ; le serveur calcule les raccourcis.
 import { useEffect, useMemo, useState } from "react"
 import { ArrowLeft, CalendarDays, EyeOff, Flag, MapPin, Plus, Settings2, ShieldCheck, UserX } from "lucide-react"
 import { CommunePicker, Tick } from "@/components/uzu/directory"
+import { ProposeForm, RollSheet, RollsHome, RollsList, type ProposeCtx } from "@/components/uzu/rouler-rolls"
 import { DISC_LBL, lastCommune, rememberCommune, type Commune, type DirDisc } from "@/lib/uzu/directory"
 import {
   BELTS, BELT_LBL, COMMON_MINUTES, INT_LBL, PLACE_LBL, REASONS, SLOT_MINUTES, VIS_LBL, WHEN_LBL, WHEN_OFFSET, addDaysIso, dayLabel, fmtMinutes, fmtTime,
   localDate, nextQuarter, parisNote, quarterTimes, rangeLine, roulerActivate, roulerBlock, roulerDeleteProfile, roulerEndAvailability, roulerExtendAvailability,
   roulerMe, roulerMyBlocks, roulerReport, roulerSaveAvailability, roulerSaveProfile, roulerSearch, roulerSetVisibility, roulerUnblock, serverNow, shortcutStart,
-  syncClock, tzName, tzOfDep, untilLine,
-  type Belt, type BlockedPartner, type Intensity, type MyAvailability, type Partner, type PartnerSearch, type Place, type RoulerMe, type Visibility, type When,
+  syncClock, tzName, tzOfDep, untilLine, newKey, roulerCounter, roulerPropose, roulerRolls,
+  type Belt, type Roll, type BlockedPartner, type Intensity, type MyAvailability, type Partner, type PartnerSearch, type Place, type RoulerMe, type Visibility, type When,
 } from "@/lib/uzu/rouler"
 
 const toggle = <T,>(list: T[], v: T) => list.includes(v) ? list.filter(x => x !== v) : [...list, v]
@@ -57,19 +58,25 @@ function DateTime({ date, time, onDate, onTime, tz, idp }: { date: string; time:
 }
 
 type Screen = { k: "home"; slot?: string; when?: When } | { k: "activate" } | { k: "profile"; activation?: { adult: boolean; consent: boolean; safety: boolean } }
-  | { k: "avail"; edit?: MyAvailability; when?: When } | { k: "mine" } | { k: "partner"; p: Partner; tz: string }
+  | { k: "avail"; edit?: MyAvailability; when?: When } | { k: "mine" } | { k: "partner"; p: Partner; tz: string; minutes: number; slot: MyAvailability | null }
+  | { k: "rolls" } | { k: "roll"; id: string } | { k: "propose"; p: Partner; minutes: number; slot: MyAvailability | null; insee: string | null; key: string } | { k: "counter"; r: Roll; key: string }
 
 // ---------------------------------------------------------------- Volet Partenaires
-// initial : « dispo:now », « dispo:30 »… (raccourci de l'Accueil) ou « slot:<id> » (rappel de l'Accueil)
+// initial : « dispo:now », « dispo:30 »… (raccourci de l'Accueil), « slot:<id> » (rappel de l'Accueil),
+// « rolls » (Mes roulages) ou « roll:<id> » (notification « Roulages » ou Accueil)
 export function PartnersPane({ tabs, onToast, initial }: { tabs: React.ReactNode; onToast: (m: string) => void; initial?: string }) {
   const first: Screen = useMemo(() => {
     const [k, v] = (initial || "").split(":")
     if (k === "dispo" && ["now", "30", "60", "120", "240", "custom"].includes(v)) return { k: "avail", when: v as When }
     if (k === "slot" && v) return { k: "home", slot: v }
+    if (k === "roll" && /^[0-9a-f-]{36}$/.test(v || "")) return { k: "roll", id: v }
+    if (k === "rolls") return { k: "rolls" }
     return { k: "home" }
   }, [initial])
   const [me, setMe] = useState<RoulerMe | null>(null), [err, setErr] = useState(""), [screen, setScreen] = useState<Screen>(first), [tick, setTick] = useState(0)
+  const [nRolls, setNRolls] = useState<{ todo: number; all: number } | null>(null)
   useEffect(() => { let live = true; roulerMe().then(r => { if (!live) return; if (r.ok) { syncClock(r.data.now); setMe(r.data); setErr("") } else setErr(r.msg) }); return () => { live = false } }, [tick])
+  useEffect(() => { let live = true; roulerRolls().then(r => { if (live) setNRolls(r.ok ? { todo: r.data.to_answer, all: r.data.items.length } : null) }); return () => { live = false } }, [tick, screen.k])
   const go = (s: Screen) => { setScreen(s); window.scrollTo(0, 0) }
   const upd = (m: RoulerMe) => { syncClock(m.now); setMe(m) }
   const done = (m: RoulerMe | null, msg?: string, next: Screen = { k: "home" }) => { if (m) upd(m); else setTick(t => t + 1); if (msg) onToast(msg); go(next) }
@@ -90,10 +97,45 @@ export function PartnersPane({ tabs, onToast, initial }: { tabs: React.ReactNode
     }} />)
   if (screen.k === "mine") return wrap(<MyCreneaux me={me} onToast={onToast} onBack={() => go({ k: "home" })} onNew={() => go({ k: "avail" })} onEdit={a => go({ k: "avail", edit: a })}
     onSee={a => go({ k: "home", slot: a.id })} onChanged={upd} onDeleted={() => done(null, "Profil de roulage supprimé")} onProfile={() => go({ k: "profile" })} />)
-  if (screen.k === "partner") return wrap(<PartnerSheet p={screen.p} tz={screen.tz} onBack={() => go({ k: "home" })} onToast={onToast} />)
-  return wrap(<Search me={me} initialSlot={screen.k === "home" ? screen.slot : undefined} onOpen={(p, tz) => go({ k: "partner", p, tz })} onDispo={() => go({ k: "avail" })} onMine={() => go({ k: "mine" })} onProfile={() => go({ k: "profile" })}
+  const propose = (p: Partner, minutes: number, slot: MyAvailability | null, insee: string | null) => p.pending ? go({ k: "rolls" }) : go({ k: "propose", p, minutes, slot, insee, key: newKey() })
+  if (screen.k === "partner") return wrap(<PartnerSheet p={screen.p} tz={screen.tz} onBack={() => go({ k: "home" })} onToast={onToast}
+    onPropose={() => propose(screen.p, screen.minutes, screen.slot, screen.slot?.insee || null)} />)
+  if (screen.k === "rolls") return wrap(<RollsList onBack={() => go({ k: "home" })} onOpen={id => go({ k: "roll", id })} />)
+  if (screen.k === "roll") return wrap(<RollSheet key={screen.id} id={screen.id} onBack={() => go({ k: "rolls" })} onToast={onToast} onCounter={r => go({ k: "counter", r, key: newKey() })}
+    onLog={r => { window.dispatchEvent(new CustomEvent("uzu-compose", { detail: { date: localDate(new Date(r.starts_at), r.tz), type: r.discipline === "grappling_nogi" ? "No-gi" : "Gi", dur: r.minutes, roll: r.id,
+      note: `Roulage avec ${r.other.name}` } })) }} />)
+  if (screen.k === "propose") {
+    const x = screen.p, s = screen.slot
+    const c: ProposeCtx = { mode: "propose", name: x.name, win: { start: x.common_start, end: x.common_end, tz: x.tz }, minMinutes: screen.minutes,
+      discs: x.disciplines.filter(d => !s || s.disciplines.includes(d)), ints: x.intensities.filter(i => !s || s.intensities.includes(i)), insee: screen.insee }
+    const key = screen.key
+    return wrap(<ProposeForm c={c} onBack={() => go({ k: "home", slot: s?.id })} onSubmit={async t => {
+      const r = await roulerPropose(x.handle, t, screen.minutes, key)
+      if (!r.ok) return r.msg
+      onToast(`Proposition envoyée à ${x.name}`); go({ k: "roll", id: r.data.roll.id }); return null
+    }} />)
+  }
+  if (screen.k === "counter") {
+    const r = screen.r, w = r.window
+    if (!w) return wrap(<><div className="uzu-banner" role="status">Il ne reste plus de temps commun pour un autre horaire.</div>
+      <button type="button" className="button button--outline uzu-small-btn" onClick={() => go({ k: "roll", id: r.id })}>Retour</button></>)
+    const c: ProposeCtx = { mode: "counter", name: r.other.name, win: { start: w.start, end: w.end, tz: w.tz }, discs: w.disciplines, ints: w.intensities, minMinutes: r.min_minutes,
+      insee: me.availabilities.find(a => Date.parse(a.starts_at) <= Date.parse(r.starts_at) && Date.parse(a.ends_at) >= Date.parse(r.ends_at))?.insee || p0(me),
+      countersLeft: r.counters_left, initial: { start: r.starts_at, minutes: r.minutes, discipline: r.discipline, intensity: r.intensity, intention: r.intention,
+        place: r.place.mode === "tbd" ? { mode: "tbd" } : undefined } }
+    const key = screen.key
+    return wrap(<ProposeForm c={c} onBack={() => go({ k: "roll", id: r.id })} onSubmit={async t => {
+      const x = await roulerCounter(r.id, r.version, t, key)
+      if (!x.ok) return x.msg
+      onToast(`Autre horaire envoyé à ${r.other.name}`); go({ k: "roll", id: r.id }); return null
+    }} />)
+  }
+  return wrap(<Search me={me} initialSlot={screen.k === "home" ? screen.slot : undefined} rolls={nRolls} onRolls={() => go({ k: "rolls" })}
+    onOpen={(p, tz, minutes, slot) => go({ k: "partner", p, tz, minutes, slot })} onPropose={propose} onDispo={() => go({ k: "avail" })} onMine={() => go({ k: "mine" })} onProfile={() => go({ k: "profile" })}
     onVisible={async v => { const r = await roulerSetVisibility(v); if (r.ok) { upd(r.data); onToast(`Visibilité : ${VIS_LBL[v]}`) } else onToast(r.msg) }} />)
 }
+
+const p0 = (me: RoulerMe) => me.profile?.home_insee || null
 
 // ---------------------------------------------------------------- Présentation (avant activation)
 function Intro({ me, onActivate }: { me: RoulerMe; onActivate: () => void }) {
@@ -308,8 +350,10 @@ const NEED_MSG: Record<string, string> = {
   paused: "Ton profil de roulage est en pause après des signalements. Le référent UZU va examiner la situation : en attendant, tu n'apparais pas et tu ne peux pas chercher.",
   adult: "Les partenaires de roulage sont réservés aux pratiquants majeurs.",
 }
-function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible }: {
-  me: RoulerMe; initialSlot?: string; onOpen: (p: Partner, tz: string) => void; onDispo: () => void; onMine: () => void; onProfile: () => void; onVisible: (v: Visibility) => void
+function Search({ me, initialSlot, rolls, onRolls, onOpen, onPropose, onDispo, onMine, onProfile, onVisible }: {
+  me: RoulerMe; initialSlot?: string; rolls: { todo: number; all: number } | null; onRolls: () => void
+  onOpen: (p: Partner, tz: string, minutes: number, slot: MyAvailability | null) => void; onPropose: (p: Partner, minutes: number, slot: MyAvailability | null, insee: string | null) => void
+  onDispo: () => void; onMine: () => void; onProfile: () => void; onVisible: (v: Visibility) => void
 }) {
   const p = me.profile!, slots = me.availabilities
   // Créneau proposé par défaut : celui demandé, sinon un créneau en déplacement (en cours ou à venir)
@@ -356,6 +400,7 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
     <div className="uzu-actions uzu-actions--start uzu-rl-menu">
       <button type="button" className="button button--dark uzu-small-btn" onClick={onDispo}><CalendarDays size={15} aria-hidden="true" />Je suis dispo</button>
       {slots.length > 0 && <button type="button" className="button button--outline uzu-small-btn" onClick={onMine}>Mes créneaux ({slots.length})</button>}
+      {rolls && rolls.all > 0 && <button type="button" className={"button uzu-small-btn " + (rolls.todo ? "button--dark" : "button--outline")} onClick={onRolls}>Mes roulages{rolls.todo ? ` · ${rolls.todo} à répondre` : ""}</button>}
       <button type="button" className="button button--outline uzu-small-btn" onClick={onProfile}><Settings2 size={15} aria-hidden="true" />Mon profil</button>
     </div>
     {p.status === "paused" ? <div className="uzu-banner" role="status">{NEED_MSG.paused}</div>
@@ -415,7 +460,9 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
                   {radius < 50 && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setRadius(radius === 10 ? 25 : 50)}>Élargir à {radius === 10 ? 25 : 50} km</button>}
                   {!slots.length && <button type="button" className="button button--dark uzu-small-btn" onClick={onDispo}>Je suis dispo maintenant</button>}
                 </div></div>}
-            <ul className="uzu-dir-list">{(res.results || []).map(x => <li key={x.handle}><PartnerCard p={x} win={res.when === "slot" ? res.window! : { start: res.window!.start, end: new Date(Math.max(Date.parse(res.window!.end), Date.parse(x.common_end))).toISOString() }} onOpen={() => onOpen(x, wtz)} /></li>)}</ul>
+            <ul className="uzu-dir-list">{(res.results || []).map(x => <li key={x.handle}><PartnerCard p={x} win={res.when === "slot" ? res.window! : { start: res.window!.start, end: new Date(Math.max(Date.parse(res.window!.end), Date.parse(x.common_end))).toISOString() }}
+              onOpen={() => onOpen(x, wtz, res.required_minutes || minutes, when === "slot" ? slot : null)}
+              onPropose={() => onPropose(x, res.required_minutes || minutes, when === "slot" ? slot : null, res.commune?.insee || commune?.insee || null)} /></li>)}</ul>
           </section>}
       </>}
   </>
@@ -435,7 +482,7 @@ function Frise({ win, p, tz }: { win: { start: string; end: string }; p: Partner
     <span /><span className="uzu-rl-ax">{ticks.map(x => <span key={x}>{fmtTime(new Date(x), tz)}</span>)}</span>
   </div>
 }
-function PartnerCard({ p, win, onOpen }: { p: Partner; win: { start: string; end: string }; onOpen: () => void }) {
+function PartnerCard({ p, win, onOpen, onPropose }: { p: Partner; win: { start: string; end: string }; onOpen: () => void; onPropose: () => void }) {
   const tz = p.tz, extra = [p.club || "", p.years != null ? `${p.years} an${p.years > 1 ? "s" : ""} de pratique` : ""].filter(Boolean).join(" · ")
   return <article className="uzu-dir-card uzu-dir-card--static uzu-rl-card" aria-label={`${p.name}, ${fmtMinutes(p.common_minutes)} en commun, ${p.band}`}>
     <span className="uzu-dir-card-top"><button type="button" className="uzu-rl-name" onClick={onOpen}>{p.name}</button><span className="uzu-dir-badge uzu-dir-badge--ref">{p.band}</span></span>
@@ -449,14 +496,14 @@ function PartnerCard({ p, win, onOpen }: { p: Partner; win: { start: string; end
     <span className="uzu-dir-meta">{p.commune} ({p.dep}) · {p.intensities.map(i => INT_LBL[i].toLowerCase()).join(", ")}{extra ? ` · ${extra}` : ""}</span>
     {p.note && <span className="uzu-text uzu-small">« {p.note} »</span>}
     <span className="uzu-actions uzu-actions--start" style={{ flexWrap: "nowrap" }}>
-      <button type="button" className="button button--dark uzu-small-btn" disabled aria-disabled="true" style={{ flex: 1 }}>Proposer un roulage · bientôt</button>
+      <button type="button" className={"button uzu-small-btn " + (p.pending ? "button--outline" : "button--dark")} style={{ flex: 1 }} onClick={onPropose}>{p.pending ? "Proposition en cours" : "Proposer un roulage"}</button>
       <button type="button" className="button button--outline uzu-small-btn" onClick={onOpen} aria-label={`Ne plus voir ou signaler ${p.name}`}>···</button>
     </span>
   </article>
 }
 
 // ---------------------------------------------------------------- Fiche d'un partenaire : blocage et signalement
-function PartnerSheet({ p, tz, onBack, onToast }: { p: Partner; tz: string; onBack: () => void; onToast: (m: string) => void }) {
+function PartnerSheet({ p, tz, onBack, onToast, onPropose }: { p: Partner; tz: string; onBack: () => void; onToast: (m: string) => void; onPropose: () => void }) {
   const [mode, setMode] = useState<"" | "block" | "report">(""), [reason, setReason] = useState(""), [details, setDetails] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
   const block = async () => { setBusy(true); const r = await roulerBlock(p.handle); setBusy(false); if (!r.ok) return setErr(r.msg); onToast(`Tu ne verras plus ${p.name}`); onBack() }
   const report = async () => { if (!reason) return setErr("Choisis un motif"); setBusy(true); const r = await roulerReport(p.handle, reason, details); setBusy(false); if (!r.ok) return setErr(r.msg); onToast("Signalement transmis au référent UZU"); onBack() }
@@ -471,8 +518,8 @@ function PartnerSheet({ p, tz, onBack, onToast }: { p: Partner; tz: string; onBa
       <p className="uzu-text">Dispo {rangeLine(p.starts_at, p.ends_at, p.tz).toLowerCase()} · <b className="uzu-rl-ok">{fmtMinutes(p.common_minutes)} en commun</b> ({fmtTime(p.common_start, p.tz)} → {fmtTime(p.common_end, p.tz)}){tzName(p.tz) ? ` · heure de ${tzName(p.tz)}` : ""}</p>
       <p className="uzu-text">{p.disciplines.map(d => DISC_LBL[d]).join(", ")} · {p.intensities.map(i => INT_LBL[i].toLowerCase()).join(", ")} · {p.places.map(x => PLACE_LBL[x].toLowerCase()).join(", ")}</p>
       {p.note && <p className="uzu-text">« {p.note} »</p>}
-      <button type="button" className="button button--dark" disabled aria-disabled="true">Proposer un roulage · bientôt</button>
-      <p className="uzu-text uzu-small uzu-muted">La proposition arrivera à l&apos;étape suivante : {p.name} devra l&apos;accepter, rien ne sera confirmé avant.</p>
+      <button type="button" className={"button " + (p.pending ? "button--outline" : "button--dark")} onClick={onPropose}>{p.pending ? "Proposition en cours · Mes roulages" : "Proposer un roulage"}</button>
+      <p className="uzu-text uzu-small uzu-muted">{p.name} devra l&apos;accepter : rien n&apos;est confirmé avant. Une seule proposition à la fois entre vous deux.</p>
       <p className="uzu-text uzu-small uzu-muted">Pour rouler en sécurité : choisis un club ou un open mat, préviens un proche, signale tout comportement inapproprié.</p>
     </section>
     {mode === "" && <div className="uzu-actions uzu-actions--start">
@@ -505,6 +552,7 @@ export function RoulerHome({ onNavigate }: { onNavigate: (arg: string) => void }
   const tz = me?.profile?.home_tz || "Europe/Paris"
   const a = me?.profile ? (me.availabilities.find(x => x.state === "current") || me.availabilities[0] || null) : null
   return <>
+    {me?.profile && <RollsHome onNavigate={onNavigate} />}
     <div className="uzu-rl-homeq" role="group" aria-label="Je suis dispo">
       {(["now", ...QUICK, "custom"] as When[]).map(k => <button key={k} type="button" onClick={() => onNavigate(`partners:dispo:${k}`)}>
         {k === "now" ? "Maintenant" : k === "custom" ? "Autre moment" : WHEN_LBL[k as keyof typeof WHEN_LBL]}<small>{k === "custom" ? "date et heure" : fmtTime(shortcutStart(WHEN_OFFSET[k]), tz)}</small></button>)}

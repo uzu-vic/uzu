@@ -233,6 +233,10 @@ begin
     and pg_temp.rc_err(K, format('select public.rouler_accept(%L::uuid, 1, true)', pid)) ilike '%autre personne%'
     and pg_temp.rc_err(K, format('select public.rouler_counter(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '10:30', 'Europe/Paris'), 'minutes', 60))) ilike '%autre personne%');
 
+  j := pg_temp.rc_roll(L, pid);
+  v_res := v_res || pg_temp.rc_l('16b', 'temps commun pour « autre horaire » : 10:00 → 11:30 heure du lieu, Gi seulement, montré à Léa seulement',
+    to_char((j->'window'->>'start')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '10:00' and to_char((j->'window'->>'end')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '11:30' and j->'window'->'disciplines' = '["jjb_gi"]'::jsonb and pg_temp.rc_roll(K, pid)->'window' = 'null'::jsonb, (j->'window')::text);
+
   -- ---------- Autres horaires (D2) ----------
   j := pg_temp.rc_j(L, format('select public.rouler_counter(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '10:30', 'Europe/Paris'), 'minutes', 60, 'client_key', 'cle-lea-1-' || v_tag)));
   v_res := v_res || pg_temp.rc_l('19', 'Léa propose 10:30 → 11:30 : version 2, rôles inversés, 1 aller-retour sur 3, Karim prévenu',

@@ -177,9 +177,9 @@ with sync_playwright() as p:
               grp.count() == 1 and grp.locator("button").all_inner_texts() == ["30 min", "1 h", "1 h 30", "2 h"] and grp.locator("button.on").inner_text() == "30 min")
         check(f"[{name}] « Maintenant », 30 min : Kevin et Sam (exactement 30 min restantes, égalité comprise) ; Lou (pas commencé) exclu", names(pg) == ["Kevin T.", "Sam T."], names(pg))
         card = pg.locator(".uzu-rl-card").first.inner_text() if pg.locator(".uzu-rl-card").count() else ""
-        check(f"[{name}] carte : horaire du partenaire, horaires communs réels (2 h, jusqu'à la fin de son créneau), frise, demande « bientôt » désactivée",
+        check(f"[{name}] carte : horaire du partenaire, horaires communs réels (2 h, jusqu'à la fin de son créneau), frise, « Proposer un roulage » actif (étape 3)",
               f"{hm(m.T - M(30))} → {hm(m.T + M(120))}" in card and f"en commun · {hm(m.T)} → {hm(m.T + M(120))}" in card and pg.locator(".uzu-rl-card").first.locator(".uzu-rl-common b").inner_text() == "2 h"
-              and pg.locator(".uzu-rl-card").first.locator(".uzu-rl-tr").count() == 3 and pg.get_by_role("button", name="Proposer un roulage · bientôt").first.is_disabled(), card[:300])
+              and pg.locator(".uzu-rl-card").first.locator(".uzu-rl-tr").count() == 3 and pg.get_by_role("button", name="Proposer un roulage").first.is_enabled(), card[:300])
         check(f"[{name}] résultats : ni identifiant, ni courriel, ni ville habituelle", not leaks(card), leaks(card))
         sh(pg, "2-maintenant")
         grp.get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(900)
@@ -299,7 +299,7 @@ with sync_playwright() as p:
         pg.locator(".uzu-rl-mine").click(); pg.wait_for_timeout(1000)
         pg.locator(".uzu-rl-name", has_text="Léa T.").click(); pg.wait_for_timeout(600)
         t = content(pg)
-        check(f"[{name}] fiche : horaire, temps commun, « bientôt » désactivé, Léa devra accepter", "1 h 30 en commun" in t and "devra l'accepter" in t and pg.get_by_role("button", name="Proposer un roulage · bientôt").is_disabled(), t[:400])
+        check(f"[{name}] fiche : horaire, temps commun, « Proposer un roulage », Léa devra accepter", "1 h 30 en commun" in t and "devra l'accepter" in t and pg.get_by_role("button", name="Proposer un roulage").is_enabled(), t[:400])
         pg.get_by_role("button", name="Signaler").click(); pg.wait_for_timeout(300)
         pg.get_by_role("radio", name="Harcèlement").click(); pg.get_by_role("button", name="Envoyer le signalement").click(); pg.wait_for_timeout(900)
         check(f"[{name}] signalement envoyé avec la poignée du créneau", (m.last("rouler_report") or [{}])[-1] == {"p_handle": "h-lea", "p_reason": "harcelement", "p_details": ""})

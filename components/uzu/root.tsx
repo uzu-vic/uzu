@@ -20,6 +20,7 @@ import { JournalForm } from "@/components/uzu/journal-form"
 import { AthleteProgress, AthleteTechniques } from "@/components/uzu/progress"
 import { AthleteFeed, AthleteProfile } from "@/components/uzu/social"
 import { TatamiSpace } from "@/components/uzu/directory"
+import { roulerMarkLogged } from "@/lib/uzu/rouler"
 import { syncPending } from "@/lib/uzu/journal"
 import { ClubAttendance, ClubHome, ClubProgress } from "@/components/uzu/club"
 import { ClubStudents } from "@/components/uzu/club-students"
@@ -191,13 +192,16 @@ function Shell({ session, ctx, ctxError, onReload, onCtx, flash, onFlashClose }:
   const greet = firstName(String(meta.name || meta.full_name || "") || storedName)
   const memberships = (ctx?.memberships ?? []).filter(m => m.status === "active")
   const [navArg, setNavArg] = useState("")
-  const [prefill, setPrefill] = useState<{ date: string; note: string; type: string } | null>(null)
+  const [prefill, setPrefill] = useState<{ date: string; note: string; type: string; dur?: number; roll?: string } | null>(null)
   const go = (id: string, arg = "") => { setActive(id); setNavArg(arg); setMenuOpen(false); setComposing(false); setEditing(null); setPrefill(null); window.scrollTo(0, 0) }
   const changeSpace = (s: Space) => { setSpace(s); setActive("home"); setMenuOpen(false); setComposing(false) }
 
   // Ouverture depuis une notification : ?go=vue (appli fermée) ou message du service worker (appli ouverte)
   const openGo = useCallback((g: string) => {
     const map: Record<string, [Space, string]> = { today: ["athlete", "home"], path: ["athlete", "path"], prog: ["athlete", "progress"], feed: ["athlete", "feed"], log: ["athlete", "log"], prof: ["club", "home"], reports: ["club", "academy"] }
+    // « Où rouler ? » : une notification « Roulages » ouvre la proposition concernée
+    const rl = /^roulage:([0-9a-f-]{36})$/.exec(g)
+    if (rl) { setSpace("athlete"); setMenuOpen(false); setEditing(null); setComposing(false); setActive("feed"); setNavArg("partners:roll:" + rl[1]); window.scrollTo(0, 0); return }
     const t = map[g]; if (!t) return
     if (t[0] === "club" && !staff) return
     setSpace(t[0]); setMenuOpen(false); setEditing(null)
@@ -219,7 +223,7 @@ function Shell({ session, ctx, ctxError, onReload, onCtx, flash, onFlashClose }:
       else if (d.page === "courses" && staff) { setSpace("club"); go("courses", String(d.arg || "")) }
     }
     // « Noter dans mon journal » depuis un cours du groupe : saisie personnelle pré-remplie, rien d'enregistré d'office
-    const onCompose = (e: Event) => { const d = (e as CustomEvent).detail || {}; setSpace("athlete"); setActive("log"); setEditing(null); setPrefill({ date: String(d.date || ""), note: String(d.note || ""), type: String(d.type || "") }); setComposing(true); window.scrollTo(0, 0) }
+    const onCompose = (e: Event) => { const d = (e as CustomEvent).detail || {}; setSpace("athlete"); setActive("log"); setEditing(null); setPrefill({ date: String(d.date || ""), note: String(d.note || ""), type: String(d.type || ""), dur: Number(d.dur) || undefined, roll: /^[0-9a-f-]{36}$/.test(String(d.roll || "")) ? String(d.roll) : undefined }); setComposing(true); window.scrollTo(0, 0) }
     window.addEventListener("uzu-nav", onNav); window.addEventListener("uzu-compose", onCompose)
     return () => { window.removeEventListener("uzu-nav", onNav); window.removeEventListener("uzu-compose", onCompose) }
   }) // eslint-disable-line react-hooks/exhaustive-deps
@@ -267,7 +271,7 @@ function Shell({ session, ctx, ctxError, onReload, onCtx, flash, onFlashClose }:
         {ctx && !teamOn(ctx) && <div className="uzu-banner">La base de cet environnement n'a pas la migration « équipe » : affichage en mode simplifié.</div>}
         <ErrorBoundary key={space + ":" + (current?.id || "") + ":" + (composing ? "c" : "") + navArg + syncTick}>
         {space === "club" && isSuspended(ctx) ? <Suspended />
-          : space === "athlete" && composing ? <JournalForm key={editing ? editing.kind + editing.id : "new" + (prefill ? prefill.date + prefill.note : "")} uid={session.user.id} ctx={ctx} edit={editing} prefill={editing ? null : prefill} onCancel={() => { setComposing(false); setEditing(null); setPrefill(null) }} onDone={(m, sid) => { setComposing(false); setEditing(null); setPrefill(null); setActive("log"); setNavArg(sid ? "journal:" + sid : "journal"); showToast(m); window.scrollTo(0, 0) }} />
+          : space === "athlete" && composing ? <JournalForm key={editing ? editing.kind + editing.id : "new" + (prefill ? prefill.date + prefill.note : "")} uid={session.user.id} ctx={ctx} edit={editing} prefill={editing ? null : prefill} onCancel={() => { setComposing(false); setEditing(null); setPrefill(null) }} onDone={(m, sid) => { if (prefill?.roll && !editing) void roulerMarkLogged(prefill.roll); setComposing(false); setEditing(null); setPrefill(null); setActive("log"); setNavArg(sid ? "journal:" + sid : "journal"); showToast(m); window.scrollTo(0, 0) }} />
           : space === "athlete" && current?.id === "home" ? <AthleteHome key={"h" + syncTick} uid={session.user.id} ctx={ctx} name={greet} onNavigate={go} onCompose={() => { setComposing(true); window.scrollTo(0, 0) }} />
           : space === "athlete" && current?.id === "path" ? <AthleteTechniques key={"t" + syncTick + navArg} uid={session.user.id} ctx={ctx} initial={navArg} onToast={showToast} />
           : space === "athlete" && current?.id === "progress" ? <AthleteProgress key={"p" + syncTick} uid={session.user.id} ctx={ctx} />

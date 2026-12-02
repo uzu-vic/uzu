@@ -696,13 +696,33 @@ begin
     'upcoming', (select count(*) from jsonb_array_elements(v) i where i->>'state' = 'confirmed'));
 end $$;
 
+-- Temps commun encore libre autour d'une proposition en attente (pour « Autre horaire ») : morceau continu du créneau de la
+-- personne trouvée, dans le créneau de l'autre s'il en a un, sans le temps déjà confirmé de l'un ou de l'autre (D4)
+create or replace function public.rouler_window(r public.rouler_proposals) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare s1 public.rouler_availabilities := public.rouler_cover_slot(public.rouler_other(r, r.opener), r.starts_at, r.ends_at);
+  s2 public.rouler_availabilities := public.rouler_cover_slot(r.opener, r.starts_at, r.ends_at); m tstzmultirange; seg tstzrange;
+begin
+  if s1.id is null or s1.ends_at <= now() then return null; end if;
+  m := tstzmultirange(tstzrange(greatest(s1.starts_at, date_trunc('minute', now())), s1.ends_at));
+  if s2.id is not null then m := m * tstzmultirange(tstzrange(s2.starts_at, s2.ends_at)); end if;
+  m := m - coalesce((select range_agg(b.during) from public.rouler_bookings b where b.user_id in (r.user_lo, r.user_hi) and b.proposal_id <> r.id), '{}'::tstzmultirange);
+  select x into seg from unnest(m) x where upper(x) - lower(x) >= interval '30 minutes'
+   order by (x @> tstzrange(r.starts_at, r.ends_at)) desc, upper(x) - lower(x) desc limit 1;
+  if seg is null then return null; end if;
+  return jsonb_build_object('start', lower(seg), 'end', upper(seg), 'tz', s1.tz,
+    'disciplines', to_jsonb(array(select x from unnest(s1.disciplines) x where s2.id is null or x = any (s2.disciplines))),
+    'intensities', to_jsonb(array(select x from unnest(s1.intensities) x where s2.id is null or x = any (s2.intensities))));
+end $$;
+
 create or replace function public.rouler_roll(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare v_uid uuid := public.uzu_require_auth(); r public.rouler_proposals;
 begin
   select * into r from public.rouler_proposals where id = p_id and v_uid in (user_lo, user_hi);
   if r.id is null then raise exception 'Proposition introuvable'; end if;
-  return public.rouler_view(r, v_uid) || jsonb_build_object('checks', case when r.status = 'pending' then public.rouler_checks(r) end);
+  return public.rouler_view(r, v_uid) || jsonb_build_object('checks', case when r.status = 'pending' then public.rouler_checks(r) end,
+    'window', case when r.status = 'pending' and r.target = v_uid then public.rouler_window(r) end);
 end $$;
 
 -- Numéro au format international (+33…) ; français 0X XX XX XX XX accepté
@@ -1045,7 +1065,7 @@ do $$ declare f text; begin
     'rouler_snapshot(public.rouler_proposals)', 'rouler_event(public.rouler_proposals, text, uuid, text, text)',
     'rouler_close(uuid, text, text, uuid)', 'rouler_places_secret()', 'rouler_place_sig(jsonb, text)', 'rouler_place_resolve(jsonb)',
     'rouler_check_terms(uuid, uuid, uuid, jsonb, int, uuid)', 'rouler_view(public.rouler_proposals, uuid)', 'rouler_actor(uuid)',
-    'rouler_checks(public.rouler_proposals)', 'rouler_phone_norm(text)', 'rouler_handle_user(uuid, uuid)',
+    'rouler_checks(public.rouler_proposals)', 'rouler_window(public.rouler_proposals)', 'rouler_phone_norm(text)', 'rouler_handle_user(uuid, uuid)',
     'rouler_profile_gone()', 'rouler_proposal_gone()', 'rouler_expire()',
     'rouler_matches(uuid, text, double precision, double precision, int, timestamptz, timestamptz, interval, text, text, int, int)'] loop
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated';

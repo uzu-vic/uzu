@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Bell, X } from "lucide-react"
 import type { UzuContext } from "@/lib/uzu/context"
+import { roulerNotifGet, roulerNotifSet } from "@/lib/uzu/rouler"
 import {
   NKINDS, currentPush, disablePush, enablePush, getPrefs, kindsFor, listNotifs, listenNotifs, markAllRead, pushSupport, setPrefs, testPush,
   type Notif, type PushState,
@@ -50,9 +51,12 @@ export function NotifCenter({ uid, ctx, list, ready, onClose, onOpen, onToast }:
   const [prefs, setP] = useState<Record<string, boolean>>({})
   const [push, setPush] = useState<{ state: PushState; sub: PushSubscription | null }>({ state: "unsupported", sub: null })
   const [busy, setBusy] = useState(false)
+  // « Roulages » (Où rouler ?) : réglage propre, proposé seulement aux personnes qui ont un profil de roulage
+  const [roll, setRoll] = useState<{ available: boolean; on: boolean } | null>(null)
   const closeRef = useRef(onClose); closeRef.current = onClose
   useEffect(() => {
     getPrefs().then(setP, () => {})
+    roulerNotifGet().then(r => setRoll(r.ok && r.data?.available ? r.data : null), () => {})
     const st = pushSupport(); currentPush(uid).then(sub => setPush({ state: st, sub }))
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current() }
     document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc)
@@ -82,6 +86,8 @@ export function NotifCenter({ uid, ctx, list, ready, onClose, onOpen, onToast }:
           : <><p className="uzu-text uzu-small">Reçois les validations, rappels et messages du club même quand l'appli est fermée.</p><button className="button button--dark uzu-small-btn" disabled={busy} onClick={on}>Activer les notifications sur ce téléphone</button></>}
         <h3 className="uzu-h3">Ce que tu veux recevoir</h3>
         {kindsFor(ctx).map(k => <label key={k} className="uzu-check-row"><input type="checkbox" checked={prefs[k] !== false} onChange={e => toggle(k, e.target.checked)} /><span>{NKINDS[k].n}</span></label>)}
+        {roll && <label className="uzu-check-row"><input type="checkbox" checked={roll.on} onChange={async e => { const v = e.target.checked; setRoll({ ...roll, on: v })
+          const r = await roulerNotifSet(v); if (r.ok) { setRoll(r.data); onToast("Réglage enregistré") } else { setRoll({ ...roll }); onToast(r.msg) } }} /><span>{NKINDS.roulage.n}</span></label>}
       </div>
     </section>
   </div>
