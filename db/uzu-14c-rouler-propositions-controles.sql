@@ -74,7 +74,7 @@ declare
   H uuid := gen_random_uuid(); X3 uuid := gen_random_uuid(); M1 uuid := gen_random_uuid(); M2 uuid := gen_random_uuid();
   RE uuid := gen_random_uuid(); Z uuid := gen_random_uuid(); Q uuid := gen_random_uuid(); N0 uuid := gen_random_uuid();
   T1 uuid := gen_random_uuid(); T2 uuid := gen_random_uuid(); T3 uuid := gen_random_uuid(); T4 uuid := gen_random_uuid();
-  T5 uuid := gen_random_uuid(); T6 uuid := gen_random_uuid();
+  T5 uuid := gen_random_uuid(); T6 uuid := gen_random_uuid(); W1 uuid := gen_random_uuid(); W2 uuid := gen_random_uuid(); hw1 uuid; hw2 uuid;
   CA uuid; CB uuid; SEC uuid; j jsonb; j2 jsonb; e text; n int; t text; v_slug text := 'rc-open-mat-' || v_tag; v_slug2 text := 'rc-dojo-' || v_tag;
   hk uuid; hl uuid; hx uuid; hmi uuid; hh uuid; ha2 uuid; hre uuid; hz uuid; hq uuid; ht uuid;
   pid uuid; pid2 uuid; pid3 uuid; pid4 uuid; v_secret text; v_ext jsonb;
@@ -98,7 +98,7 @@ begin
                (A2, 'a2', 'Adam Memeclub'), (MI, 'mineur', 'Theo Mineur'), (H, 'masque', 'Hugo Masque'), (X3, 'x3', 'Xavier Trois'),
                (M1, 'm1', 'Mehdi Un'), (M2, 'm2', 'Marc Deux'), (RE, 'reunion', 'Rose Reunion'), (Z, 'z', 'Zoe Solo'), (Q, 'q', 'Quentin Quota'),
                (N0, 'aucun', 'Sans Profil'), (T1, 't1', 'Tina Un'), (T2, 't2', 'Tom Deux'), (T3, 't3', 'Tess Trois'), (T4, 't4', 'Tim Quatre'),
-               (T5, 't5', 'Ted Cinq'), (T6, 't6', 'Tia Six')) t(u, s, nm);
+               (T5, 't5', 'Ted Cinq'), (T6, 't6', 'Tia Six'), (W1, 'w1', 'Wassim Nuit'), (W2, 'w2', 'Wendy Nuit')) t(u, s, nm);
   perform pg_temp.rc_j(OA, format('select to_jsonb(public.create_new_club(%L, %L))', 'RC club A ' || v_tag, upper('RCA-' || v_tag)));
   perform pg_temp.rc_j(OB, format('select to_jsonb(public.create_new_club(%L, %L))', 'RC club B ' || v_tag, upper('RCB-' || v_tag)));
   select academy_id into CA from public.academy_members where user_id = OA;
@@ -113,7 +113,7 @@ begin
   perform pg_temp.rc_j(A2, format('select public.rouler_activate(%L::jsonb)', act || '{"home_insee":"33063","visibility":"clubs"}'));
   perform pg_temp.rc_j(H, format('select public.rouler_activate(%L::jsonb)', act || '{"home_insee":"33063","visibility":"hidden"}'));
   insert into public.rouler_profiles (user_id, visibility, home_insee, disciplines, intensities, adult_declared_at, consent_at, safety_ack_at)
-  select u, 'uzu', '33063', '{jjb_gi,grappling_nogi}', '{technique,modere,intense}', now(), now(), now() from unnest(array[MI, X3, M1, M2, Z, Q, T1, T2, T3, T4, T5, T6]) u;
+  select u, 'uzu', '33063', '{jjb_gi,grappling_nogi}', '{technique,modere,intense}', now(), now(), now() from unnest(array[MI, X3, M1, M2, Z, Q, T1, T2, T3, T4, T5, T6, W1, W2]) u;
   insert into public.rouler_profiles (user_id, visibility, home_insee, disciplines, intensities, adult_declared_at, consent_at, safety_ack_at)
   values (RE, 'uzu', '97411', '{jjb_gi}', '{technique}', now(), now(), now());
   -- Créneaux (heure de Bordeaux, dans 2 jours) : Karim en déplacement 10:00 → 12:00, Léa 09:30 → 11:30
@@ -180,8 +180,8 @@ begin
   v_res := v_res || pg_temp.rc_l('6', 'horaire qui dépasse la fin du temps commun (11:30) d''un quart d''heure : refusé ; début avant le temps commun refusé',
     e ilike '%temps commun%'
     and pg_temp.rc_prop_err(K, hl, base || jsonb_build_object('start', public.rouler_local_ts(D, '09:45', 'Europe/Paris'), 'minutes', 60)) ilike '%temps commun%', e);
-  v_res := v_res || pg_temp.rc_l('7', 'début hors quart d''heure (10:07) refusé ; heure passée refusée ; avertissement sur le lieu obligatoire',
-    pg_temp.rc_prop_err(K, hl, base || jsonb_build_object('start', public.rouler_local_ts(D, '10:07', 'Europe/Paris'), 'minutes', 30)) ilike '%quart%'
+  v_res := v_res || pg_temp.rc_l('7', 'début hors pas de 5 minutes (10:07) refusé ; heure passée refusée ; avertissement sur le lieu obligatoire',
+    pg_temp.rc_prop_err(K, hl, base || jsonb_build_object('start', public.rouler_local_ts(D, '10:07', 'Europe/Paris'), 'minutes', 30)) ilike '%5 minutes%'
     and pg_temp.rc_prop_err(K, hl, base || jsonb_build_object('start', date_trunc('minute', now() - interval '1 hour'))) is not null
     and pg_temp.rc_prop_err(K, hl, (base - 'place_ack') || jsonb_build_object('start', public.rouler_local_ts(D, '10:00', 'Europe/Paris'))) ilike '%avertissement%');
   v_res := v_res || pg_temp.rc_l('8', 'discipline hors des deux créneaux (No-Gi, les deux) refusée ; intensité hors créneau, intention inconnue refusées',
@@ -234,8 +234,8 @@ begin
     and pg_temp.rc_err(K, format('select public.rouler_counter(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '10:30', 'Europe/Paris'), 'minutes', 60))) ilike '%autre personne%');
 
   j := pg_temp.rc_roll(L, pid);
-  v_res := v_res || pg_temp.rc_l('16b', 'temps commun pour « autre horaire » : 10:00 → 11:30 heure du lieu, Gi seulement, montré à Léa seulement',
-    to_char((j->'window'->>'start')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '10:00' and to_char((j->'window'->>'end')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '11:30' and j->'window'->'disciplines' = '["jjb_gi"]'::jsonb and pg_temp.rc_roll(K, pid)->'window' = 'null'::jsonb, (j->'window')::text);
+  v_res := v_res || pg_temp.rc_l('16b', 'temps commun pour « autre horaire » ou « modifier » : 10:00 → 11:30 heure du lieu, Gi seulement, donné aux deux personnes',
+    to_char((j->'window'->>'start')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '10:00' and to_char((j->'window'->>'end')::timestamptz at time zone 'Europe/Paris', 'HH24:MI') = '11:30' and j->'window'->'disciplines' = '["jjb_gi"]'::jsonb and pg_temp.rc_roll(K, pid)->'window' = j->'window', (j->'window')::text);
 
   -- ---------- Autres horaires (D2) ----------
   j := pg_temp.rc_j(L, format('select public.rouler_counter(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '10:30', 'Europe/Paris'), 'minutes', 60, 'client_key', 'cle-lea-1-' || v_tag)));
@@ -447,6 +447,57 @@ begin
   v_res := v_res || pg_temp.rc_l('55', 'roulage à La Réunion proposé depuis la métropole : enregistré à l''heure universelle juste, affiché à l''heure de La Réunion',
     j->'roll'->>'tz' = 'Indian/Reunion' and ((j->'roll'->>'starts_at')::timestamptz at time zone 'Indian/Reunion')::time = '10:00'
     and (select body from public.notifications where user_id = RE and kind = 'roulage' order by id desc limit 1) like '%à 10:00%', j::text);
+
+  -- ---------- Minuit, débuts toutes les 5 min, modification de sa proposition, accès d'autrui, contournements ----------
+  insert into public.rouler_availabilities (user_id, insee, tz, starts_at, ends_at, disciplines, intensities, places)
+  values (W1, '33063', 'Europe/Paris', public.rouler_local_ts(D, '23:00', 'Europe/Paris'), public.rouler_local_ts((D::date + 1)::text, '01:30', 'Europe/Paris'), '{jjb_gi}', '{technique}', '{club}')
+  returning id into hw1;
+  insert into public.rouler_availabilities (user_id, insee, tz, starts_at, ends_at, disciplines, intensities, places)
+  values (W2, '33063', 'Europe/Paris', public.rouler_local_ts(D, '23:00', 'Europe/Paris'), public.rouler_local_ts((D::date + 1)::text, '01:30', 'Europe/Paris'), '{jjb_gi}', '{technique}', '{club}')
+  returning id into hw2;
+  e := pg_temp.rc_prop_err(W1, hw2, base || jsonb_build_object('start', public.rouler_local_ts(D, '23:07', 'Europe/Paris'), 'minutes', 60));
+  j := pg_temp.rc_prop(W1, hw2, base || jsonb_build_object('start', public.rouler_local_ts(D, '23:05', 'Europe/Paris'), 'minutes', 90, 'client_key', 'cle-nuit-' || v_tag));
+  pid := (j->'roll'->>'id')::uuid;
+  v_res := v_res || pg_temp.rc_l('55b', 'débuts toutes les 5 minutes : 23:05 accepté, 23:07 refusé', e ilike '%5 minutes%' and j->>'ok' = 'true', coalesce(e, 'null') || j::text);
+  v_res := v_res || pg_temp.rc_l('55c', 'passage à minuit : 23:05 → 00:35, la fin tombe le lendemain (heure du lieu), durée 1 h 30',
+    to_char((j->'roll'->>'starts_at')::timestamptz at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') = D || ' 23:05'
+    and to_char((j->'roll'->>'ends_at')::timestamptz at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI') = (D::date + 1)::text || ' 00:35'
+    and (j->'roll'->>'minutes')::int = 90, j::text);
+  t := (pg_temp.rc_j(W1, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hw1)))->'results'->0->>'pending_id');
+  v_res := v_res || pg_temp.rc_l('55d', 'recherche : la proposition en cours avec ce partenaire est signalée (pour la modifier ou la retirer)', t = pid::text, coalesce(t, 'null'));
+  e := pg_temp.rc_prop_err(W1, hw2, base || jsonb_build_object('start', public.rouler_local_ts((D::date + 1)::text, '00:00', 'Europe/Paris'), 'minutes', 30));
+  v_res := v_res || pg_temp.rc_l('55e', 'deuxième proposition à la même personne, même sur un autre horaire, refusée : modifier ou retirer l''existante', e ilike '%modifie-la ou retire-la%', e);
+  j := pg_temp.rc_j(W1, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '23:30', 'Europe/Paris'), 'minutes', 60, 'client_key', 'cle-modif-' || v_tag)));
+  j2 := pg_temp.rc_j(W1, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 1, 'start', public.rouler_local_ts(D, '23:30', 'Europe/Paris'), 'minutes', 60, 'client_key', 'cle-modif-' || v_tag)));
+  v_res := v_res || pg_temp.rc_l('55f', 'modification par l''auteur : version 2, rôles inchangés, toujours une seule proposition, destinataire prévenu ; même envoi deux fois sans effet',
+    (j->'roll'->>'version')::int = 2 and j->'roll'->>'role' = 'author' and (j2->'roll'->>'version')::int = 2
+    and (select count(*) from public.rouler_proposals where opener = W1) = 1 and pg_temp.rc_notifs(W2, 'modifie') = 1, j::text);
+  e := pg_temp.rc_err(W2, format('select public.rouler_accept(%L::uuid, 1, true)', pid));
+  t := pg_temp.rc_err(W2, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 2, 'start', public.rouler_local_ts(D, '23:30', 'Europe/Paris'), 'minutes', 60)));
+  v_res := v_res || pg_temp.rc_l('55g', 'l''ancienne version n''est plus acceptable ; le destinataire ne peut pas modifier (il propose un autre horaire)',
+    e ilike '%a changé%' and t ilike '%dernière proposition%', coalesce(e, '') || ' / ' || coalesce(t, ''));
+  perform pg_temp.rc_j(W1, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 2, 'start', public.rouler_local_ts(D, '23:15', 'Europe/Paris'), 'minutes', 60)));
+  perform pg_temp.rc_j(W1, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 3, 'start', public.rouler_local_ts(D, '23:20', 'Europe/Paris'), 'minutes', 60)));
+  e := pg_temp.rc_err(W1, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 4, 'start', public.rouler_local_ts(D, '23:25', 'Europe/Paris'), 'minutes', 60)));
+  v_res := v_res || pg_temp.rc_l('55h', 'quatrième modification refusée', e ilike '%limite%', e);
+  v_res := v_res || pg_temp.rc_l('55i', 'personne extérieure à la proposition : ni lecture, ni acceptation, ni annulation, ni modification, ni numéro (même réponse « introuvable »)',
+    pg_temp.rc_err(K, format('select public.rouler_roll(%L::uuid)', pid)) ilike '%introuvable%'
+    and pg_temp.rc_err(K, format('select public.rouler_accept(%L::uuid, 4, true)', pid)) ilike '%introuvable%'
+    and pg_temp.rc_err(K, format('select public.rouler_cancel(%L::uuid)', pid)) ilike '%introuvable%'
+    and pg_temp.rc_err(K, format('select public.rouler_amend(%L::uuid, %L::jsonb)', pid, base || jsonb_build_object('version', 4))) ilike '%introuvable%'
+    and pg_temp.rc_err(K, format('select public.rouler_share_contact(%L::uuid, ''0612345678'')', pid)) ilike '%introuvable%'
+    and pg_temp.rc_err(K, format('select public.rouler_decline(%L::uuid)', pid)) ilike '%introuvable%');
+  v_res := v_res || pg_temp.rc_l('55j', 'contournement par l''API : écrire directement dans les tables (proposition, réservation, numéro, réglages) est refusé',
+    pg_temp.rc_err(W2, format('update public.rouler_proposals set status = ''confirmed'' where id = %L', pid)) is not null
+    and pg_temp.rc_err(W2, format('insert into public.rouler_bookings (proposal_id, user_id, during) values (%L, %L, tstzrange(now(), now() + interval ''1 hour''))', pid, W2)) is not null
+    and pg_temp.rc_err(W2, format('insert into public.rouler_contact_shares (proposal_id, user_id, phone) values (%L, %L, ''+33600000000'')', pid, W2)) is not null
+    and pg_temp.rc_err(W2, 'update public.rouler_settings set per_day = 1000') is not null
+    and pg_temp.rc_err(W2, format('select public.rouler_close(%L::uuid, ''cancelled'', null, null)', pid)) is not null
+    and (select status from public.rouler_proposals where id = pid) = 'pending');
+  update public.rouler_availabilities set ends_at = public.rouler_local_ts(D, '23:40', 'Europe/Paris') where id = hw2;
+  j := pg_temp.rc_roll(W1, pid);
+  v_res := v_res || pg_temp.rc_l('55k', 'disponibilité modifiée et ne couvrant plus l''horaire : proposition expirée, plus acceptable',
+    j->>'state' = 'expired' and j->>'reason' = 'slot' and pg_temp.rc_j(W2, format('select public.rouler_accept(%L::uuid, 4, true)', pid))->>'ok' = 'false', j::text);
 
   -- ---------- Fin, carnet (D7), rappel (D6) ----------
   j := pg_temp.rc_prop(Z, (select id from public.rouler_availabilities where user_id = T5), base || jsonb_build_object('start', public.rouler_local_ts(D, '15:00', 'Europe/Paris'), 'minutes', 60));

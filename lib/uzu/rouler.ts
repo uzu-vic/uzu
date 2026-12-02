@@ -23,7 +23,7 @@ export type RoulerMe = { now: string; minor: boolean; name: string; belt: Belt |
 export type Partner = {
   handle: string; name: string; belt: Belt | null; years: number | null; club: string | null; commune: string; dep: string; band: string; tz: string; is_travel: boolean
   starts_at: string; ends_at: string; common_start: string; common_end: string; common_minutes: number
-  disciplines: DirDisc[]; intensities: Intensity[]; places: Place[]; note: string; pending?: boolean
+  disciplines: DirDisc[]; intensities: Intensity[]; places: Place[]; note: string; pending?: boolean; pending_id?: string | null
 }
 export type PartnerSearch = {
   need?: "activate" | "adult" | "paused" | "visible"; commune?: { insee: string; nom: string; dep: string; tz: string }; radius?: number
@@ -89,7 +89,7 @@ export type Roll = {
   other: { name: string; belt: Belt | null; years: number | null; club: string | null }
   starts_at: string; ends_at: string; tz: string; minutes: number; min_minutes: number; discipline: RollDisc; intensity: Intensity; intention: Intention
   counters: number; counters_left: number; place: RollPlace
-  can: { accept: boolean; counter: boolean; decline: boolean; withdraw: boolean; cancel: boolean; share: boolean; log: boolean }
+  can: { accept: boolean; counter: boolean; decline: boolean; withdraw: boolean; amend?: boolean; cancel: boolean; share: boolean; log: boolean }; amends_left?: number
   phone: { mine: string | null; other: string | null }; logged: boolean; created_at: string; confirmed_at: string | null; closed_at: string | null
   checks?: RollCheck[] | null; window?: RollWindow | null
 }
@@ -101,11 +101,13 @@ export type Terms = { start: string; minutes: number; discipline: RollDisc; inte
 
 export const INTENT_LBL: Record<Intention, string> = { decouverte: "Découverte", technique: "Travail technique", drilling: "Drilling", reprise: "Reprise progressive", libre: "Roulage libre", competition: "Préparation compétition" }
 export const RDISC_LBL: Record<RollDisc, string> = { jjb_gi: "Gi", grappling_nogi: "No-Gi", both: "Gi et No-Gi" }
-export const STATE_LBL: Record<RollState, string> = { pending: "En attente", confirmed: "Confirmé", declined: "Refusé", withdrawn: "Retiré", expired: "Expiré", cancelled: "Annulé", done: "Terminé" }
-export const CAT_LBL: Record<PlaceCat, string> = { club: "Club ou open mat", dojo: "Dojo / salle d'arts martiaux", salle_combat: "Salle de sports de combat", salle_multisport: "Salle multisports",
-  gymnase: "Gymnase", complexe: "Complexe sportif", fitness: "Salle de fitness / musculation" }
-export const CHECK_LBL: Record<RollCheck["k"], string> = { horaire: "L'horaire n'a pas commencé", securite: "Vous pouvez toujours être mis en relation", creneau: "Le créneau couvre toujours l'horaire",
-  disponible: "Aucun autre roulage confirmé sur ce moment", lieu: "Le lieu est toujours disponible" }
+// Nomenclature affichée (validée) : une proposition retirée par son auteur s'affiche « Annulé »
+export const STATE_LBL: Record<RollState, string> = { pending: "En attente", confirmed: "Confirmé", declined: "Refusé", withdrawn: "Annulé", expired: "Expiré", cancelled: "Annulé", done: "Terminé" }
+export const CAT_LBL: Record<PlaceCat, string> = { club: "Club ou open mat", dojo: "Dojo / salle d'arts martiaux", salle_combat: "Salle de sports de combat", salle_multisport: "Salle de gymnastique",
+  gymnase: "Gymnase / salle multisports", complexe: "Centre sportif", fitness: "Salle de fitness / musculation" }
+// « lieu » : validité du lieu dans UZU (annuaire), jamais la disponibilité réelle des installations, qu'UZU ne connaît pas
+export const CHECK_LBL: Record<RollCheck["k"], string> = { horaire: "L'horaire n'a pas encore commencé", securite: "Vous pouvez toujours rouler ensemble", creneau: "Les disponibilités couvrent toujours l'horaire",
+  disponible: "Aucun autre roulage confirmé à ce moment", lieu: "Le lieu choisi est toujours valable dans UZU" }
 export const EXPIRE_LBL: Record<string, string> = { timeout: "Personne n'a répondu avant le début.", slot: "Le créneau ne couvre plus cet horaire.", busy: "L'un de vous a déjà un roulage confirmé sur ce moment.",
   safety: "La mise en relation n'est plus possible.", place: "Le lieu n'est plus disponible.", profile: "Le profil de roulage a été désactivé.", account: "Le compte a été supprimé." }
 export const ROLL_MINUTES = [30, 45, 60, 75, 90, 105, 120]
@@ -117,6 +119,7 @@ const termsArg = (t: Terms, minMinutes: number) => ({ start: t.start, minutes: t
 export const newKey = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, "0")).join("") }
 type RollOk = { ok: boolean; roll: Roll; reason?: string; checks?: RollCheck[] }
 export const roulerPropose = (handle: string, t: Terms, minMinutes: number, key: string) => rpc<RollOk>("rouler_propose", { p_handle: handle, p: { ...termsArg(t, minMinutes), client_key: key } })
+export const roulerAmend = (id: string, version: number, t: Terms, key: string) => rpc<RollOk>("rouler_amend", { p_id: id, p: { ...termsArg(t, 30), version, client_key: key } })
 export const roulerCounter = (id: string, version: number, t: Terms, key: string) => rpc<RollOk>("rouler_counter", { p_id: id, p: { ...termsArg(t, 30), version, client_key: key } })
 export const roulerAccept = (id: string, version: number) => rpc<RollOk>("rouler_accept", { p_id: id, p_version: version, p_place_ack: true })
 export const roulerDecline = (id: string, version: number) => rpc<RollOk>("rouler_decline", { p_id: id, p_version: version })
@@ -142,19 +145,24 @@ export async function searchExtPlaces(insee: string, q: string): Promise<R<{ pla
     return { ok: true, data: { places: Array.isArray(j.places) ? j.places : [], sources: j.sources || { data_es: false, osm: false }, attribution: String(j.attribution || "") } }
   } catch { return { ok: false, msg: "Pas de réseau : réessaie avec une connexion" } }
 }
-/** Débuts possibles : chaque quart d'heure (heure du lieu) du temps commun, plus son début réel s'il est à venir (ex. 18:07). */
+/** Débuts possibles : toutes les 5 minutes (heure du lieu) dans le temps commun, plus son début réel s'il est à venir (ex. 18:07).
+ *  Jamais au-delà du temps commun : la dernière heure laisse toujours la durée minimale. */
 export function startOptions(winStart: string, winEnd: string, tz: string, minMinutes = 30): string[] {
   const a = Date.parse(winStart), b = Date.parse(winEnd), now = serverNow().getTime(), out: number[] = []
   if (a > now + 60000 && b - a >= minMinutes * 60000) out.push(a)
-  // Premier quart d'heure local après le début (les fuseaux de France ont des décalages entiers en heures)
-  const m = Number(fmtTime(new Date(a), tz).split(":")[1]), first = a - (m % 15) * 60000 - (a % 60000) + (m % 15 ? 15 * 60000 : 0)
-  for (let t = first; t + minMinutes * 60000 <= b; t += 15 * 60000) if (t > now + 60000 && !out.includes(t)) out.push(t)
+  // Premier multiple de 5 minutes (heure locale) après le début ; les fuseaux de France ont des décalages entiers en heures
+  const m = Number(fmtTime(new Date(a), tz).split(":")[1]), first = a - (m % 5) * 60000 - (a % 60000) + (m % 5 || a % 60000 ? 5 * 60000 : 0)
+  for (let t = first; t + minMinutes * 60000 <= b; t += 5 * 60000) if (t > now + 60000 && !out.includes(t)) out.push(t)
   return out.sort((x, y) => x - y).map(t => new Date(t).toISOString())
 }
 export const telHref = (p: string) => "tel:" + p.replace(/[^+0-9]/g, "")
+/** « +33612345678 » → « 06 12 34 56 78 » ; autres pays : « +44 7… » groupé par deux */
+export const fmtPhone = (p: string) => /^\+33[1-9]\d{8}$/.test(p) ? ("0" + p.slice(3)).replace(/(\d{2})(?=\d)/g, "$1 ") : p.replace(/^(\+\d{2})(\d+)$/, (_, a: string, b: string) => `${a} ${b.replace(/(\d{2})(?=\d)/g, "$1 ")}`)
 export const routeHref = (pl: RollPlace) => pl.mode === "tbd" ? "" : pl.lat != null && pl.lon != null
   ? `https://www.google.com/maps/dir/?api=1&destination=${pl.lat},${pl.lon}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([pl.name, pl.address, pl.city].filter(Boolean).join(", "))}`
-export const mapEmbed = (lat: number, lon: number) => { const d = 0.006; return `https://www.openstreetmap.org/export/embed.html?bbox=${lon - d},${lat - d},${lon + d},${lat + d}&layer=mapnik&marker=${lat},${lon}` }
+// Carte externe, ouverte seulement sur demande : seule la position du LIEU est transmise, jamais celle d'un pratiquant
+export const mapHref = (pl: RollPlace) => pl.mode === "tbd" ? "" : pl.lat != null && pl.lon != null
+  ? `https://www.openstreetmap.org/?mlat=${pl.lat}&mlon=${pl.lon}#map=17/${pl.lat}/${pl.lon}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent([pl.name, pl.address, pl.city].filter(Boolean).join(", "))}`
 
 // ---------------------------------------------------------------- Heures
 // Toutes les heures s'affichent à l'heure du lieu de roulage (fuseau renvoyé par le serveur).

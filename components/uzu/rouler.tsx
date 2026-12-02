@@ -10,7 +10,7 @@ import { DISC_LBL, lastCommune, rememberCommune, type Commune, type DirDisc } fr
 import {
   BELTS, BELT_LBL, COMMON_MINUTES, INT_LBL, PLACE_LBL, REASONS, SLOT_MINUTES, VIS_LBL, WHEN_LBL, WHEN_OFFSET, addDaysIso, dayLabel, fmtMinutes, fmtTime,
   localDate, nextQuarter, parisNote, quarterTimes, rangeLine, roulerActivate, roulerBlock, roulerDeleteProfile, roulerEndAvailability, roulerExtendAvailability,
-  roulerMe, roulerMyBlocks, roulerReport, roulerSaveAvailability, roulerSaveProfile, roulerSearch, roulerSetVisibility, roulerUnblock, serverNow, shortcutStart,
+  roulerAmend, roulerMe, roulerMyBlocks, roulerReport, roulerSaveAvailability, roulerSaveProfile, roulerSearch, roulerSetVisibility, roulerUnblock, serverNow, shortcutStart,
   syncClock, tzName, tzOfDep, untilLine, newKey, roulerCounter, roulerPropose, roulerRolls,
   type Belt, type Roll, type BlockedPartner, type Intensity, type MyAvailability, type Partner, type PartnerSearch, type Place, type RoulerMe, type Visibility, type When,
 } from "@/lib/uzu/rouler"
@@ -59,7 +59,7 @@ function DateTime({ date, time, onDate, onTime, tz, idp }: { date: string; time:
 
 type Screen = { k: "home"; slot?: string; when?: When } | { k: "activate" } | { k: "profile"; activation?: { adult: boolean; consent: boolean; safety: boolean } }
   | { k: "avail"; edit?: MyAvailability; when?: When } | { k: "mine" } | { k: "partner"; p: Partner; tz: string; minutes: number; slot: MyAvailability | null }
-  | { k: "rolls" } | { k: "roll"; id: string } | { k: "propose"; p: Partner; minutes: number; slot: MyAvailability | null; insee: string | null; key: string } | { k: "counter"; r: Roll; key: string }
+  | { k: "rolls" } | { k: "roll"; id: string } | { k: "propose"; p: Partner; minutes: number; slot: MyAvailability | null; insee: string | null; key: string } | { k: "counter"; r: Roll; key: string } | { k: "amend"; r: Roll; key: string }
 
 // ---------------------------------------------------------------- Volet Partenaires
 // initial : « dispo:now », « dispo:30 »… (raccourci de l'Accueil), « slot:<id> » (rappel de l'Accueil),
@@ -80,7 +80,9 @@ export function PartnersPane({ tabs, onToast, initial }: { tabs: React.ReactNode
   const go = (s: Screen) => { setScreen(s); window.scrollTo(0, 0) }
   const upd = (m: RoulerMe) => { syncClock(m.now); setMe(m) }
   const done = (m: RoulerMe | null, msg?: string, next: Screen = { k: "home" }) => { if (m) upd(m); else setTick(t => t + 1); if (msg) onToast(msg); go(next) }
-  const wrap = (body: React.ReactNode) => <><Heading />{tabs}{body}</>
+  // Écrans de proposition : sans le grand titre de la page, pour aller droit à l'essentiel
+  const compact = ["rolls", "roll", "propose", "counter", "amend"].includes(screen.k)
+  const wrap = (body: React.ReactNode) => <>{!compact && <Heading />}{tabs}{body}</>
   if (err) return wrap(<div className="uzu-banner uzu-banner--error" role="alert">{err}</div>)
   if (!me) return wrap(<div className="uzu-banner" aria-busy="true">Chargement…</div>)
 
@@ -97,11 +99,12 @@ export function PartnersPane({ tabs, onToast, initial }: { tabs: React.ReactNode
     }} />)
   if (screen.k === "mine") return wrap(<MyCreneaux me={me} onToast={onToast} onBack={() => go({ k: "home" })} onNew={() => go({ k: "avail" })} onEdit={a => go({ k: "avail", edit: a })}
     onSee={a => go({ k: "home", slot: a.id })} onChanged={upd} onDeleted={() => done(null, "Profil de roulage supprimé")} onProfile={() => go({ k: "profile" })} />)
-  const propose = (p: Partner, minutes: number, slot: MyAvailability | null, insee: string | null) => p.pending ? go({ k: "rolls" }) : go({ k: "propose", p, minutes, slot, insee, key: newKey() })
+  const propose = (p: Partner, minutes: number, slot: MyAvailability | null, insee: string | null) => p.pending ? go(p.pending_id ? { k: "roll", id: p.pending_id } : { k: "rolls" })
+    : go({ k: "propose", p, minutes, slot, insee, key: newKey() })
   if (screen.k === "partner") return wrap(<PartnerSheet p={screen.p} tz={screen.tz} onBack={() => go({ k: "home" })} onToast={onToast}
     onPropose={() => propose(screen.p, screen.minutes, screen.slot, screen.slot?.insee || null)} />)
   if (screen.k === "rolls") return wrap(<RollsList onBack={() => go({ k: "home" })} onOpen={id => go({ k: "roll", id })} />)
-  if (screen.k === "roll") return wrap(<RollSheet key={screen.id} id={screen.id} onBack={() => go({ k: "rolls" })} onToast={onToast} onCounter={r => go({ k: "counter", r, key: newKey() })}
+  if (screen.k === "roll") return wrap(<RollSheet key={screen.id} id={screen.id} onBack={() => go({ k: "rolls" })} onToast={onToast} onCounter={r => go({ k: "counter", r, key: newKey() })} onAmend={r => go({ k: "amend", r, key: newKey() })}
     onLog={r => { window.dispatchEvent(new CustomEvent("uzu-compose", { detail: { date: localDate(new Date(r.starts_at), r.tz), type: r.discipline === "grappling_nogi" ? "No-gi" : "Gi", dur: r.minutes, roll: r.id,
       note: `Roulage avec ${r.other.name}` } })) }} />)
   if (screen.k === "propose") {
@@ -111,23 +114,23 @@ export function PartnersPane({ tabs, onToast, initial }: { tabs: React.ReactNode
     const key = screen.key
     return wrap(<ProposeForm c={c} onBack={() => go({ k: "home", slot: s?.id })} onSubmit={async t => {
       const r = await roulerPropose(x.handle, t, screen.minutes, key)
-      if (!r.ok) return r.msg
+      if (!r.ok) { if (/déjà en cours/.test(r.msg)) { onToast(r.msg); go({ k: "rolls" }) } return r.msg }
       onToast(`Proposition envoyée à ${x.name}`); go({ k: "roll", id: r.data.roll.id }); return null
     }} />)
   }
-  if (screen.k === "counter") {
-    const r = screen.r, w = r.window
+  if (screen.k === "counter" || screen.k === "amend") {
+    const r = screen.r, w = r.window, amend = screen.k === "amend"
     if (!w) return wrap(<><div className="uzu-banner" role="status">Il ne reste plus de temps commun pour un autre horaire.</div>
       <button type="button" className="button button--outline uzu-small-btn" onClick={() => go({ k: "roll", id: r.id })}>Retour</button></>)
-    const c: ProposeCtx = { mode: "counter", name: r.other.name, win: { start: w.start, end: w.end, tz: w.tz }, discs: w.disciplines, ints: w.intensities, minMinutes: r.min_minutes,
+    const c: ProposeCtx = { mode: amend ? "amend" : "counter", name: r.other.name, win: { start: w.start, end: w.end, tz: w.tz }, discs: w.disciplines, ints: w.intensities, minMinutes: r.min_minutes,
       insee: me.availabilities.find(a => Date.parse(a.starts_at) <= Date.parse(r.starts_at) && Date.parse(a.ends_at) >= Date.parse(r.ends_at))?.insee || p0(me),
-      countersLeft: r.counters_left, initial: { start: r.starts_at, minutes: r.minutes, discipline: r.discipline, intensity: r.intensity, intention: r.intention,
-        place: r.place.mode === "tbd" ? { mode: "tbd" } : undefined } }
+      countersLeft: amend ? r.amends_left : r.counters_left, initial: { start: r.starts_at, minutes: r.minutes, discipline: r.discipline, intensity: r.intensity, intention: r.intention,
+        place: r.place.mode === "tbd" ? { mode: "tbd" } : r.place.mode === "uzu" && r.place.slug ? { mode: "uzu", slug: r.place.slug, name: r.place.name, commune: r.place.city, band: "" } : undefined } }
     const key = screen.key
     return wrap(<ProposeForm c={c} onBack={() => go({ k: "roll", id: r.id })} onSubmit={async t => {
-      const x = await roulerCounter(r.id, r.version, t, key)
+      const x = amend ? await roulerAmend(r.id, r.version, t, key) : await roulerCounter(r.id, r.version, t, key)
       if (!x.ok) return x.msg
-      onToast(`Autre horaire envoyé à ${r.other.name}`); go({ k: "roll", id: r.id }); return null
+      onToast(amend ? `Proposition modifiée : ${r.other.name} est prévenu` : `Autre horaire envoyé à ${r.other.name}`); go({ k: "roll", id: r.id }); return null
     }} />)
   }
   return wrap(<Search me={me} initialSlot={screen.k === "home" ? screen.slot : undefined} rolls={nRolls} onRolls={() => go({ k: "rolls" })}

@@ -3,29 +3,31 @@
 // refuser, retirer, annuler, Mes roulages, numéro réciproque, carnet. L'écran n'affiche que ce que le serveur renvoie
 // (aucun identifiant de compte) ; heures à l'heure du lieu ; rien n'est confirmé sans l'accord des deux.
 import { useEffect, useMemo, useState } from "react"
-import { ArrowLeft, Check, Flag, MapPin, Navigation, Phone, Search as SearchIcon, ShieldCheck, UserX, X } from "lucide-react"
+import { ArrowLeft, Check, ExternalLink, Flag, MapPin, Navigation, Phone, Search as SearchIcon, ShieldCheck, UserX, X } from "lucide-react"
 import { Tick } from "@/components/uzu/directory"
 import { searchClubs, type DirClubHit, type DirDisc } from "@/lib/uzu/directory"
 import {
-  CAT_LBL, CHECK_LBL, EXPIRE_LBL, INTENT_LBL, INT_LBL, PLACE_WARNING, RDISC_LBL, REASONS, ROLL_MINUTES, STATE_LBL, dayLabel, fmtMinutes, fmtTime, mapEmbed,
+  CAT_LBL, CHECK_LBL, EXPIRE_LBL, INTENT_LBL, INT_LBL, PLACE_WARNING, RDISC_LBL, REASONS, ROLL_MINUTES, STATE_LBL, dayLabel, fmtMinutes, fmtTime, mapHref,
   parisNote, rangeLine, roulerAccept, roulerBlock, roulerCancel, roulerDecline, roulerReport, roulerRoll, roulerRolls,
-  roulerShareContact, roulerUnshareContact, roulerWithdraw, routeHref, searchExtPlaces, startOptions, syncClock, telHref, tzName, untilLine,
+  roulerShareContact, roulerUnshareContact, roulerWithdraw, routeHref, searchExtPlaces, startOptions, syncClock, telHref, fmtPhone, tzName, untilLine,
   type ExtPlace, type Intensity, type Intention, type PlacePick, type Roll, type RollCheck, type RollDisc, type RollPlace, type Rolls, type Terms,
 } from "@/lib/uzu/rouler"
 
 function Back({ onClick, children = "Retour" }: { onClick: () => void; children?: React.ReactNode }) {
-  return <button type="button" className="button button--outline uzu-small-btn uzu-lib-back" onClick={onClick}><ArrowLeft size={15} aria-hidden="true" />{children}</button>
+  return <button type="button" className="uzu-rl-back" onClick={onClick}><ArrowLeft size={16} aria-hidden="true" />{children}</button>
 }
 function Pick<T extends string>({ label, all, value, onChange, lbl, off }: { label: string; all: T[]; value: T | null; onChange: (v: T) => void; lbl: (v: T) => string; off?: (v: T) => boolean }) {
   return <div className="uzu-field"><span className="uzu-label">{label}</span><div className="uzu-chips uzu-chips--small" role="radiogroup" aria-label={label}>
     {all.map(k => <button key={k} type="button" role="radio" aria-checked={value === k} className={value === k ? "on" : ""} disabled={off?.(k)} onClick={() => onChange(k)}>{lbl(k)}</button>)}
   </div></div>
 }
-const stateCls = (s: Roll["state"]) => s === "confirmed" ? " uzu-rl-badge-ok" : s === "pending" ? " uzu-dir-badge--ref" : s === "done" ? "" : " uzu-rl-badge-off"
+// Rouge réservé aux annulations ; « Terminé » neutre, jamais présenté comme un échec
+const stateCls = (s: Roll["state"]) => s === "confirmed" ? " uzu-rl-badge-ok" : s === "pending" ? " uzu-dir-badge--ref" : s === "done" ? " uzu-rl-badge-done"
+  : s === "cancelled" || s === "withdrawn" ? " uzu-dir-badge--warn" : " uzu-rl-badge-off"
 
 // ---------------------------------------------------------------- Proposer / Autre horaire
 export type ProposeCtx = {
-  mode: "propose" | "counter"; name: string; win: { start: string; end: string; tz: string }; discs: DirDisc[]; ints: Intensity[]
+  mode: "propose" | "counter" | "amend"; name: string; win: { start: string; end: string; tz: string }; discs: DirDisc[]; ints: Intensity[]
   minMinutes: number; insee: string | null; initial?: Partial<Terms>; countersLeft?: number
 }
 export function ProposeForm({ c, onBack, onSubmit }: { c: ProposeCtx; onBack: () => void; onSubmit: (t: Terms) => Promise<string | null> }) {
@@ -41,7 +43,9 @@ export function ProposeForm({ c, onBack, onSubmit }: { c: ProposeCtx; onBack: ()
   const lastCounter = c.mode === "counter" && c.countersLeft === 1
   const [place, setPlace] = useState<PlacePick | null>(c.initial?.place && !(lastCounter && c.initial.place.mode === "tbd") ? c.initial.place : null)
   const [ack, setAck] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
-  const chooseStart = (s: string) => { setStart(s); if (!fits(minutes, s)) setMinutes(ROLL_MINUTES.filter(m => fits(m, s)).pop() || c.minMinutes) }
+  // L'accord porte sur un lieu précis : il est redemandé dès que le lieu change ; toute correction efface l'erreur affichée
+  const pickPlace = (p: PlacePick) => { setPlace(p); setAck(false); setErr("") }
+  const chooseStart = (s: string) => { setStart(s); setErr(""); if (!fits(minutes, s)) setMinutes(ROLL_MINUTES.filter(m => fits(m, s)).pop() || c.minMinutes) }
   const send = async () => {
     setErr("")
     if (!start) return setErr("Plus assez de temps commun pour proposer un roulage")
@@ -50,36 +54,37 @@ export function ProposeForm({ c, onBack, onSubmit }: { c: ProposeCtx; onBack: ()
     if (!intensity) return setErr("Choisis une intensité")
     if (!intention) return setErr("Choisis une intention")
     if (!place) return setErr("Choisis un lieu")
-    if (!ack) return setErr("Coche l'avertissement sur le lieu")
+    if (!ack) return setErr("Confirme que l'établissement permet de rouler")
+    if (busy) return
     setBusy(true); const e = await onSubmit({ start, minutes, discipline: disc, intensity, intention, place }); setBusy(false)
     if (e) setErr(e)
   }
   const end = start ? new Date(Date.parse(start) + minutes * 60000).toISOString() : ""
+  const title = c.mode === "propose" ? `Proposer un roulage à ${c.name}` : c.mode === "counter" ? `Autre horaire pour ${c.name}` : `Modifier ma proposition à ${c.name}`
+  const cta = c.mode === "propose" ? "Envoyer la proposition" : c.mode === "counter" ? "Envoyer cet horaire" : "Envoyer la modification"
+  const left = c.mode === "counter" ? c.countersLeft : c.mode === "amend" ? c.countersLeft : undefined
   return <><Back onClick={onBack} />
-    <form noValidate className="panel uzu-panel-col uzu-grid-gap" aria-label={c.mode === "propose" ? "Proposer un roulage" : "Proposer un autre horaire"} onSubmit={e => { e.preventDefault(); send() }}>
-      <div className="eyebrow">PARTENAIRES · {c.mode === "propose" ? "PROPOSER" : "AUTRE HORAIRE"}</div>
-      <h2 className="uzu-h2">{c.mode === "propose" ? `Proposer un roulage à ${c.name}` : `Autre horaire pour ${c.name}`}</h2>
-      <div className="uzu-rl-sum"><b>Temps commun : {rangeLine(c.win.start, c.win.end, tz)}</b>
-        <span>{tzName(tz) ? `Heure de ${tzName(tz)}` : "Heure du lieu"}{c.minMinutes > 30 ? ` · au moins ${fmtMinutes(c.minMinutes)} ensemble` : ""}{c.mode === "counter" ? ` · ${c.countersLeft} autre${(c.countersLeft || 0) > 1 ? "s" : ""} horaire${(c.countersLeft || 0) > 1 ? "s" : ""} possible${(c.countersLeft || 0) > 1 ? "s" : ""} au plus` : ""}</span></div>
-      {!starts.length ? <div className="uzu-banner" role="status">Il ne reste plus assez de temps commun pour proposer un roulage.</div> : <>
+    <form noValidate className="panel uzu-panel-col uzu-grid-gap uzu-rl-form" aria-label={title} onSubmit={e => { e.preventDefault(); send() }}>
+      <h2 className="uzu-h2">{title}</h2>
+      <p className="uzu-text uzu-small uzu-muted">Ensemble : {rangeLine(c.win.start, c.win.end, tz)}{tzName(tz) ? ` · heure de ${tzName(tz)}` : ""}{left != null ? ` · encore ${left} ${c.mode === "amend" ? "modification" : "autre horaire"}${left > 1 ? "s" : ""}` : ""}</p>
+      {!starts.length ? <div className="uzu-banner" role="status">Il ne reste plus assez de temps en commun pour proposer un roulage.</div> : <>
         <label className="uzu-field"><span className="uzu-label">Début</span>
           <select className="uzu-input" value={start} onChange={e => chooseStart(e.target.value)} aria-label="Heure de début">
             {starts.map(s => <option key={s} value={s}>{dayLabel(s, tz)} · {fmtTime(s, tz)}</option>)}</select></label>
-        <Pick label="Durée" all={ROLL_MINUTES.map(String)} value={String(minutes)} onChange={v => setMinutes(Number(v))} lbl={v => fmtMinutes(Number(v))} off={v => !fits(Number(v))} />
-        {start && <p className="uzu-text uzu-small uzu-muted" role="status">{fmtTime(start, tz)} → {fmtTime(end, tz)}{parisNote(start, end, tz) ? ` · ${parisNote(start, end, tz)}` : ""}</p>}
+        <Pick label="Durée" all={ROLL_MINUTES.map(String)} value={String(minutes)} onChange={v => { setMinutes(Number(v)); setErr("") }} lbl={v => fmtMinutes(Number(v))} off={v => !fits(Number(v))} />
       </>}
-      <Pick label="Discipline" all={discOpts} value={disc} onChange={setDisc} lbl={d => RDISC_LBL[d]} />
-      <Pick label="Intensité" all={c.ints} value={intensity} onChange={setIntensity} lbl={i => INT_LBL[i]} />
-      <Pick label="Intention" all={Object.keys(INTENT_LBL) as Intention[]} value={intention} onChange={setIntention} lbl={i => INTENT_LBL[i]} />
-      <PlacePicker insee={c.insee} value={place} onChange={p => { setPlace(p); setErr("") }} noTbd={lastCounter} />
-      <Tick on={ack} onClick={() => setAck(!ack)}>{PLACE_WARNING}</Tick>
-      {start && place && disc && intensity && intention && <div className="uzu-rl-recap" role="status" aria-label="Récapitulatif">
-        <b>{dayLabel(start, tz)} · {fmtTime(start, tz)} → {fmtTime(end, tz)} ({fmtMinutes(minutes)})</b>
-        <span>{RDISC_LBL[disc]} · {INT_LBL[intensity]} · {INTENT_LBL[intention]}</span>
-        <span>{place.mode === "tbd" ? "Lieu à convenir" : place.name}</span></div>}
+      <Pick label="Discipline" all={discOpts} value={disc} onChange={v => { setDisc(v); setErr("") }} lbl={d => RDISC_LBL[d]} />
+      <Pick label="Intensité" all={c.ints} value={intensity} onChange={v => { setIntensity(v); setErr("") }} lbl={i => INT_LBL[i]} />
+      <Pick label="Intention" all={Object.keys(INTENT_LBL) as Intention[]} value={intention} onChange={v => { setIntention(v); setErr("") }} lbl={i => INTENT_LBL[i]} />
+      <PlacePicker insee={c.insee} value={place} onChange={pickPlace} noTbd={lastCounter} />
+      {place && <Tick on={ack} onClick={() => { setAck(!ack); setErr("") }}>{PLACE_WARNING}</Tick>}
       {err && <div className="uzu-banner uzu-banner--error" role="alert">{err}</div>}
-      <button type="submit" className="button button--dark" disabled={busy || !starts.length}>{c.mode === "propose" ? "Envoyer la proposition" : "Envoyer cet horaire"}</button>
-      <p className="uzu-text uzu-small uzu-muted">{c.name} devra accepter : rien n&apos;est confirmé avant. Pas de message libre : tout passe par ces choix.</p>
+      <div className="uzu-submit-bar">
+        {start && <p className="uzu-rl-barsum" aria-label="Récapitulatif"><b>{dayLabel(start, tz)} · {fmtTime(start, tz)} → {fmtTime(end, tz)}</b>
+          <span>{fmtMinutes(minutes)}{disc ? ` · ${RDISC_LBL[disc]}` : ""}{place ? ` · ${place.mode === "tbd" ? "lieu à convenir" : place.name}` : ""}</span></p>}
+        <button type="submit" className="button button--dark uzu-submit-main" disabled={busy || !starts.length} aria-busy={busy}>{busy ? "Envoi…" : cta}</button>
+      </div>
+      <p className="uzu-text uzu-small uzu-muted">{c.name} devra accepter : rien n&apos;est confirmé avant.{start && parisNote(start, end, tz) ? ` ${parisNote(start, end, tz)}.` : ""}</p>
     </form></>
 }
 
@@ -108,10 +113,10 @@ function PlacePicker({ insee, value, onChange, noTbd }: { insee: string | null; 
         return <li key={cl.slug}><button type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => onChange({ mode: "uzu", slug: cl.slug, name: cl.name, commune: cl.commune, band: cl.band })}>
           <b>{cl.name}</b><span>{cl.commune} ({cl.dep}) · {cl.band}</span><em className="uzu-rl-src">Annuaire UZU</em></button></li> })}</ul>)}
     {tab === "ext" && <>
-      <div className="uzu-rl-findrow"><input className="uzu-input" value={q} maxLength={60} placeholder="Nom, ville ou type (ex. dojo, gymnase, Basic-Fit)" aria-label="Rechercher un établissement"
+      <div className="uzu-rl-findrow"><input className="uzu-input" value={q} maxLength={60} placeholder="Nom ou type : dojo, gymnase, Fitness Park…" aria-label="Rechercher un établissement"
         onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); find() } }} />
         <button type="button" className="button button--outline uzu-small-btn" disabled={busy} onClick={find}><SearchIcon size={15} aria-hidden="true" />Chercher</button></div>
-      <p className="uzu-text uzu-small uzu-muted">Établissements sportifs seulement (dojos, salles de combat, gymnases, salles de sport). Ni domicile ni adresse libre.</p>
+      <p className="uzu-text uzu-small uzu-muted">Établissements sportifs uniquement : clubs, dojos, salles de combat et de MMA, gymnases, salles de fitness (ON AIR, Fitness Park, Basic-Fit…). Jamais de domicile ni d&apos;adresse libre. Être listé ne veut pas dire que le grappling y est autorisé.</p>
       {msg && <p className="uzu-text uzu-small uzu-rl-warn" role="status">{msg}</p>}
       {ext && ext.length > 0 && <ul className="uzu-rl-places">{ext.map(p => { const on = value?.mode === "ext" && value.source === p.source && value.ref === p.ref
         return <li key={p.source + p.ref}><button type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => onChange({ mode: "ext", ...p })}>
@@ -136,14 +141,14 @@ export function RollsList({ onBack, onOpen }: { onBack: () => void; onOpen: (id:
     ["Passés et clos", d.items.filter(x => !["pending", "confirmed"].includes(x.state))],
   ] : []
   return <><Back onClick={onBack}>Retour à la recherche</Back>
-    <section className="panel uzu-panel-col uzu-grid-gap" aria-label="Mes roulages">
-      <div className="eyebrow">PARTENAIRES · MES ROULAGES</div><h2 className="uzu-h2">Mes roulages</h2>
+    <section className="uzu-panel-col uzu-grid-gap uzu-rl-list" aria-label="Mes roulages">
+      <h2 className="uzu-h2">Mes roulages</h2>
       {err ? <div className="uzu-banner uzu-banner--error" role="alert">{err}</div>
         : !d ? <div className="uzu-banner" aria-busy="true">Chargement…</div>
         : !d.items.length ? <p className="uzu-text uzu-muted">Aucune proposition pour l&apos;instant. Trouve un partenaire et propose-lui un roulage.</p>
-        : groups.filter(([, l]) => l.length).map(([t, l]) => <div key={t} className="uzu-grid-gap uzu-panel-col"><h3 className="uzu-h3">{t} ({l.length})</h3>
+        : groups.filter(([, l]) => l.length).map(([t, l]) => <div key={t} className="uzu-rl-group"><h3 className="uzu-rl-gtitle">{t} <span>{l.length}</span></h3>
           <ul className="uzu-dir-list">{l.map(x => <li key={x.id}><RollCard r={x} onOpen={() => onOpen(x.id)} /></li>)}</ul></div>)}
-      <p className="uzu-text uzu-small uzu-muted">Une proposition sans réponse expire à l&apos;heure de début. Rien n&apos;est jamais confirmé sans l&apos;accord des deux.</p>
+      <p className="uzu-text uzu-small uzu-muted">Sans réponse, une proposition expire à l&apos;heure de début. Rien n&apos;est confirmé sans l&apos;accord des deux.</p>
     </section></>
 }
 function RollCard({ r, onOpen }: { r: Roll; onOpen: () => void }) {
@@ -151,13 +156,13 @@ function RollCard({ r, onOpen }: { r: Roll; onOpen: () => void }) {
     <span className="uzu-dir-card-top"><b>{r.other.name}</b><span className={"uzu-dir-badge" + stateCls(r.state)}>{STATE_LBL[r.state]}</span></span>
     <span className="uzu-rl-slotline">{rangeLine(r.starts_at, r.ends_at, r.tz)} · {fmtMinutes(r.minutes)}</span>
     <span className="uzu-dir-meta">{RDISC_LBL[r.discipline]} · {INTENT_LBL[r.intention]} · {r.place.mode === "tbd" ? "lieu à convenir" : r.place.name}</span>
-    {r.state === "pending" && <span className="uzu-small uzu-rl-ok">{r.role === "target" ? `À toi de répondre · expire dans ${untilLine(r.starts_at)}` : `En attente de ${r.other.name} · expire dans ${untilLine(r.starts_at)}`}</span>}
-    {r.state === "done" && r.can.log && <span className="uzu-small uzu-rl-ok">Ajouter à mon carnet</span>}
+    {r.state === "pending" && <span className={"uzu-small " + (r.role === "target" ? "uzu-rl-todo" : "uzu-muted")}>{r.role === "target" ? `À toi de répondre · encore ${untilLine(r.starts_at)}` : `En attente de ${r.other.name} · encore ${untilLine(r.starts_at)}`}</span>}
+    {r.state === "done" && r.can.log && <span className="uzu-small uzu-rl-ok">+ Ajouter à mon carnet</span>}
   </button>
 }
 
 // ---------------------------------------------------------------- Une proposition ou un roulage
-export function RollSheet({ id, onBack, onToast, onCounter, onLog }: { id: string; onBack: () => void; onToast: (m: string) => void; onCounter: (r: Roll) => void; onLog: (r: Roll) => void }) {
+export function RollSheet({ id, onBack, onToast, onCounter, onAmend, onLog }: { id: string; onBack: () => void; onToast: (m: string) => void; onCounter: (r: Roll) => void; onAmend: (r: Roll) => void; onLog: (r: Roll) => void }) {
   const [r, setR] = useState<Roll | null>(null), [err, setErr] = useState(""), [tick, setTick] = useState(0)
   const [ack, setAck] = useState(false), [confirm, setConfirm] = useState<"" | "decline" | "withdraw" | "cancel" | "block" | "report">(""), [busy, setBusy] = useState(false)
   const [fail, setFail] = useState<{ checks: RollCheck[]; reason: string } | null>(null)
@@ -172,60 +177,60 @@ export function RollSheet({ id, onBack, onToast, onCounter, onLog }: { id: strin
     if (!x.data.ok) { setFail({ checks: x.data.checks || [], reason: x.data.reason || "" }); setR(x.data.roll); return }
     setR(x.data.roll); onToast(msg)
   }
-  const accept = () => { if (!ack) return setAerr("Coche l'avertissement sur le lieu"); run(() => roulerAccept(r.id, r.version), "Roulage confirmé") }
-  const share = () => { if (!phoneOk) return setAerr(`Coche ton accord pour partager ton numéro avec ${r.other.name}`); run(() => roulerShareContact(r.id, phone), "Numéro partagé") }
+  const accept = () => { if (busy) return; if (!ack) return setAerr("Confirme que l'établissement permet de rouler"); run(() => roulerAccept(r.id, r.version), "Roulage confirmé") }
+  const share = () => { if (busy) return; if (!phoneOk) return setAerr(`Coche ton accord pour partager ton numéro avec ${r.other.name}`); run(() => roulerShareContact(r.id, phone), "Numéro partagé") }
   const block = async () => { setBusy(true); const x = await roulerBlock(r.id); setBusy(false); if (!x.ok) return setAerr(x.msg); onToast(`Tu ne verras plus ${r.other.name}`); onBack() }
   const report = async () => { if (!reason) return setAerr("Choisis un motif"); setBusy(true); const x = await roulerReport(r.id, reason, details); setBusy(false); if (!x.ok) return setAerr(x.msg); onToast("Signalement transmis au référent UZU"); setConfirm("") }
   const pn = parisNote(r.starts_at, r.ends_at, tz)
-  return <article className="uzu-dir-sheet" aria-labelledby="rl-roll-title">
+  return <article className="uzu-dir-sheet uzu-rl-sheet" aria-labelledby="rl-roll-title">
     <Back onClick={onBack}>Mes roulages</Back>
     {fail && <section className="panel uzu-panel-col uzu-grid-gap uzu-rl-fail" role="alert" aria-label="Revérification">
       <h3 className="uzu-h3">Rien n&apos;a été confirmé</h3>
-      <p className="uzu-text">{EXPIRE_LBL[fail.reason] || "Une vérification a échoué au moment d'accepter."} La proposition a expiré et {r.other.name} est prévenu.</p>
+      <p className="uzu-text">{EXPIRE_LBL[fail.reason] || "Une vérification a échoué au moment d'accepter."} La proposition a expiré ; {r.other.name} est prévenu.</p>
       <ul className="uzu-rl-checks">{fail.checks.map(c => <li key={c.k} className={c.ok ? "ok" : "ko"}>{c.ok ? <Check size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}{CHECK_LBL[c.k]}</li>)}</ul>
       <button type="button" className="button button--outline uzu-small-btn" onClick={onBack}>Chercher un autre partenaire</button>
     </section>}
     <section className="panel uzu-panel-col uzu-grid-gap">
-      <span className="uzu-dir-card-top"><span className="eyebrow">PARTENAIRES · ROULAGE</span><span className={"uzu-dir-badge" + stateCls(r.state)}>{STATE_LBL[r.state]}</span></span>
-      <h2 id="rl-roll-title" className="uzu-dir-title">Roulage avec {r.other.name}</h2>
+      <span className="uzu-dir-card-top"><h2 id="rl-roll-title" className="uzu-h2 uzu-rl-title">Roulage avec {r.other.name}</h2><span className={"uzu-dir-badge" + stateCls(r.state)}>{STATE_LBL[r.state]}</span></span>
       {(r.other.belt || r.other.club || r.other.years != null) && <p className="uzu-text uzu-small uzu-muted">{[r.other.belt ? `Ceinture ${r.other.belt}` : "", r.other.club || "", r.other.years != null ? `${r.other.years} an${r.other.years > 1 ? "s" : ""} de pratique` : ""].filter(Boolean).join(" · ")}</p>}
-      <div className="uzu-rl-recap"><b>{rangeLine(r.starts_at, r.ends_at, tz)} · {fmtMinutes(r.minutes)}</b>
-        <span>{tzName(tz) ? `Heure de ${tzName(tz)}` : "Heure du lieu"}{pn ? ` · ${pn}` : ""}</span>
-        <span>{RDISC_LBL[r.discipline]} · {INT_LBL[r.intensity]} · {INTENT_LBL[r.intention]}</span></div>
+      <div className="uzu-rl-recap"><b>{rangeLine(r.starts_at, r.ends_at, tz)}</b>
+        <span>{fmtMinutes(r.minutes)} · {RDISC_LBL[r.discipline]} · {INT_LBL[r.intensity]} · {INTENT_LBL[r.intention]}</span>
+        {(tzName(tz) || pn) && <span>{tzName(tz) ? `Heure de ${tzName(tz)}` : ""}{pn ? `${tzName(tz) ? " · " : ""}${pn}` : ""}</span>}</div>
       <StateLine r={r} />
       <PlaceBlock p={r.place} />
       {aerr && <div className="uzu-banner uzu-banner--error" role="alert">{aerr}</div>}
-      {r.can.accept && <><Tick on={ack} onClick={() => setAck(!ack)}>{PLACE_WARNING}</Tick>
-        <button type="button" className="button button--dark" disabled={busy} onClick={accept}>Accepter et confirmer</button>
-        <p className="uzu-text uzu-small uzu-muted">Le serveur revérifie tout au moment d&apos;accepter : horaire, créneaux, autres roulages, sécurité et lieu.</p></>}
-      {r.state === "pending" && r.role === "target" && r.place.mode === "tbd" && <p className="uzu-text uzu-small uzu-rl-warn">Lieu à convenir : propose un autre horaire avec un lieu précis pour pouvoir confirmer.</p>}
+      {r.state === "pending" && r.role === "target" && r.place.mode === "tbd" && <p className="uzu-text uzu-small uzu-rl-warn">Lieu à convenir : choisis un établissement (autre horaire) pour pouvoir confirmer.</p>}
+      {r.can.accept && <><Tick on={ack} onClick={() => { setAck(!ack); setAerr("") }}>{PLACE_WARNING}</Tick>
+        <div className="uzu-submit-bar"><button type="button" className="button button--dark uzu-submit-main" disabled={busy} aria-busy={busy} onClick={accept}><Check size={16} aria-hidden="true" />{busy ? "Vérification…" : "Accepter le roulage"}</button></div>
+        <p className="uzu-text uzu-small uzu-muted">Au moment d&apos;accepter, UZU vérifie que vous êtes toujours disponibles tous les deux.</p></>}
       <div className="uzu-actions uzu-actions--start">
-        {r.can.counter && <button type="button" className={"button uzu-small-btn " + (r.place.mode === "tbd" ? "button--dark" : "button--outline")} onClick={() => onCounter(r)}>{r.place.mode === "tbd" ? "Choisir le lieu (autre horaire)" : "Proposer un autre horaire"}</button>}
+        {r.can.counter && <button type="button" className={"button uzu-small-btn " + (r.place.mode === "tbd" ? "button--dark" : "button--outline")} onClick={() => onCounter(r)}>{r.place.mode === "tbd" ? "Choisir le lieu et l'horaire" : "Proposer un autre horaire"}</button>}
+        {r.can.amend && <button type="button" className="button button--outline uzu-small-btn" onClick={() => onAmend(r)}>Modifier ma proposition</button>}
         {r.can.decline && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setConfirm("decline")}>Refuser</button>}
-        {r.can.withdraw && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setConfirm("withdraw")}>Retirer ma proposition</button>}
-        {r.can.cancel && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setConfirm("cancel")}>Annuler le roulage</button>}
+        {r.can.withdraw && <button type="button" className="button button--outline uzu-small-btn uzu-rl-danger-btn" onClick={() => setConfirm("withdraw")}>Retirer</button>}
+        {r.can.cancel && <button type="button" className="button button--outline uzu-small-btn uzu-rl-danger-btn" onClick={() => setConfirm("cancel")}>Annuler le roulage</button>}
         {r.can.log && <button type="button" className="button button--dark uzu-small-btn" onClick={() => onLog(r)}>Ajouter à mon carnet</button>}
       </div>
-      {r.can.counter && <p className="uzu-text uzu-small uzu-muted">{r.counters_left} autre{r.counters_left > 1 ? "s" : ""} horaire{r.counters_left > 1 ? "s" : ""} possible{r.counters_left > 1 ? "s" : ""} au plus.</p>}
       {(confirm === "decline" || confirm === "withdraw" || confirm === "cancel") && <div className="uzu-rl-box" role="group" aria-label="Confirmation">
         <p className="uzu-text">{confirm === "decline" ? `Refuser la proposition de ${r.other.name} ? Aucun motif n'est demandé.` : confirm === "withdraw" ? "Retirer ta proposition ? Elle ne pourra plus être acceptée."
           : `Annuler le roulage ? ${r.other.name} sera prévenu et le temps redeviendra disponible pour vous deux.`}</p>
         <div className="uzu-actions uzu-actions--start">
-          <button type="button" className="button button--dark uzu-small-btn" disabled={busy} onClick={() => confirm === "decline" ? run(() => roulerDecline(r.id, r.version), "Proposition refusée")
+          <button type="button" className={"button button--dark uzu-small-btn" + (confirm === "decline" ? "" : " uzu-danger-solid")} disabled={busy} onClick={() => confirm === "decline" ? run(() => roulerDecline(r.id, r.version), "Proposition refusée")
             : confirm === "withdraw" ? run(() => roulerWithdraw(r.id, r.version), "Proposition retirée") : run(() => roulerCancel(r.id), "Roulage annulé")}>Confirmer</button>
           <button type="button" className="button button--outline uzu-small-btn" onClick={() => setConfirm("")}>Non</button></div></div>}
     </section>
     {r.can.share && <section className="panel uzu-panel-col uzu-grid-gap" aria-label="Numéro de téléphone">
-      <h3 className="uzu-h3"><Phone size={16} aria-hidden="true" /> Numéro de téléphone (facultatif)</h3>
-      {r.phone.mine ? <p className="uzu-text">Tu partages ton numéro : <b>{r.phone.mine}</b> · <button type="button" className="text-link uzu-dir-link" disabled={busy} onClick={() => run(() => roulerUnshareContact(r.id), "Numéro retiré")}>Retirer mon numéro</button></p>
+      <h3 className="uzu-h3"><Phone size={16} aria-hidden="true" /> Échanger vos numéros (facultatif)</h3>
+      {r.phone.mine ? <div className="uzu-rl-phonerow"><span className="uzu-text">Ton numéro partagé : <b>{fmtPhone(r.phone.mine)}</b></span>
+          <button type="button" className="button button--outline uzu-small-btn uzu-rl-danger-btn" disabled={busy} onClick={() => run(() => roulerUnshareContact(r.id), "Numéro retiré")}>Retirer</button></div>
         : <><div className="uzu-rl-findrow"><input className="uzu-input" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="06 12 34 56 78" aria-label="Mon numéro" value={phone} onChange={e => setPhone(e.target.value)} />
           <button type="button" className="button button--outline uzu-small-btn" disabled={busy || !phone.trim()} onClick={share}>Partager</button></div>
           <Tick on={phoneOk} onClick={() => setPhoneOk(!phoneOk)}>Je partage mon numéro avec {r.other.name} pour ce roulage.</Tick></>}
-      {r.phone.other ? <a className="button button--dark uzu-small-btn" href={telHref(r.phone.other)}><Phone size={15} aria-hidden="true" />Appeler {r.other.name} · {r.phone.other}</a>
+      {r.phone.other ? <a className="button button--dark uzu-small-btn" href={telHref(r.phone.other)}><Phone size={15} aria-hidden="true" />Appeler {r.other.name} · {fmtPhone(r.phone.other)}</a>
         : <p className="uzu-text uzu-small uzu-muted">{r.phone.mine ? `${r.other.name} n'a pas encore partagé son numéro.` : `Le numéro de ${r.other.name} n'est visible que si vous partagez tous les deux le vôtre.`}</p>}
       <p className="uzu-text uzu-small uzu-muted">Effacé 7 jours après le roulage, à l&apos;annulation ou au blocage. Retirer ton numéro n&apos;efface pas ce que l&apos;autre personne a déjà vu.</p>
     </section>}
-    {r.state === "confirmed" && <p className="uzu-text uzu-small uzu-muted"><ShieldCheck size={14} aria-hidden="true" /> Pour rouler en sécurité : préviens un proche, reste dans l&apos;établissement prévu, signale tout comportement inapproprié.</p>}
+    {r.state === "confirmed" && <p className="uzu-text uzu-small uzu-muted uzu-rl-safety"><ShieldCheck size={14} aria-hidden="true" /><span>Pour rouler en sécurité : préviens un proche, reste dans l&apos;établissement prévu, signale tout comportement inapproprié.</span></p>}
     {confirm !== "block" && confirm !== "report" && <div className="uzu-actions uzu-actions--start">
       <button type="button" className="button button--outline uzu-small-btn" onClick={() => { setConfirm("block"); setAerr("") }}><UserX size={15} aria-hidden="true" />Ne plus voir {r.other.name}</button>
       <button type="button" className="button button--outline uzu-small-btn" onClick={() => { setConfirm("report"); setAerr("") }}><Flag size={15} aria-hidden="true" />Signaler</button></div>}
@@ -246,30 +251,31 @@ export function RollSheet({ id, onBack, onToast, onCounter, onLog }: { id: strin
 }
 function StateLine({ r }: { r: Roll }) {
   const t = fmtTime(r.starts_at, r.tz)
-  const line = r.state === "pending" ? (r.role === "target" ? `À toi de répondre avant ${t}. ${r.version > 1 ? `Version ${r.version} : ${r.opened_by_me ? r.other.name : "l'autre personne"} a proposé un autre horaire.` : ""}`
-      : `En attente de ${r.other.name}. Sans réponse, la proposition expire à ${t}.`)
-    : r.state === "confirmed" ? `Confirmé par vous deux et revérifié par UZU. Commence dans ${untilLine(r.starts_at)}.`
+  const line = r.state === "pending" ? (r.role === "target" ? `À toi de répondre avant ${t}.${r.version > 1 ? ` Nouvelle version (${r.version}) : l'ancienne n'est plus valable.` : ""}`
+      : `En attente de ${r.other.name}. Sans réponse avant ${t}, la proposition expire.`)
+    : r.state === "confirmed" ? `Confirmé par vous deux. Rendez-vous dans ${untilLine(r.starts_at)}.`
     : r.state === "expired" ? `${EXPIRE_LBL[r.reason || ""] || ""} Rien n'a été confirmé.`
     : r.state === "declined" ? (r.closed_by_me ? "Tu as refusé cette proposition." : `${r.other.name} a refusé. Rien n'a été confirmé.`)
     : r.state === "withdrawn" ? (r.closed_by_me ? "Tu as retiré ta proposition." : `${r.other.name} a retiré sa proposition.`)
     : r.state === "cancelled" ? (r.closed_by_me ? "Tu as annulé ce roulage." : "Ce roulage a été annulé.")
-    : r.logged ? "Terminé · ajouté à ton carnet." : "Terminé. Tu peux l'ajouter à ton carnet si tu veux."
+    : r.logged ? "Terminé · ajouté à ton carnet." : "Terminé. Ajoute-le à ton carnet pour suivre ta progression."
   return <p className={"uzu-text" + (r.state === "confirmed" ? " uzu-rl-ok" : "")} role="status">{line}</p>
 }
 function PlaceBlock({ p }: { p: RollPlace }) {
-  if (p.mode === "tbd") return <div className="uzu-rl-place"><b><MapPin size={14} aria-hidden="true" /> Lieu à convenir</b><span className="uzu-text uzu-small uzu-muted">Un établissement précis sera obligatoire pour confirmer.</span></div>
+  if (p.mode === "tbd") return <div className="uzu-rl-place"><b><MapPin size={14} aria-hidden="true" /> Lieu à convenir</b><span className="uzu-text uzu-small uzu-muted">Un établissement précis est nécessaire pour confirmer.</span></div>
   return <div className="uzu-rl-place">
     <span className="uzu-dir-card-top"><b><MapPin size={14} aria-hidden="true" /> {p.name}</b><em className={"uzu-rl-src" + (p.external ? " uzu-rl-src--ext" : "")}>{p.external ? "Hors annuaire UZU" : "Annuaire UZU"}</em></span>
     <span className="uzu-dir-meta">{CAT_LBL[p.category]}{p.km != null ? ` · ${String(p.km).replace(".", ",")} km` : ""}</span>
     {(p.address || p.city) && <span className="uzu-text uzu-small">{[p.address, p.city].filter(Boolean).join(", ")}</span>}
     {p.hours && <span className="uzu-text uzu-small">Horaires : {p.hours}</span>}
     {!p.listed && <span className="uzu-text uzu-small uzu-rl-warn">Ce club n&apos;est plus dans l&apos;annuaire.</span>}
-    {p.lat != null && p.lon != null && <iframe className="uzu-rl-map" title={`Carte : ${p.name}`} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src={mapEmbed(p.lat, p.lon)} />}
+    {/* Cartes externes ouvertes seulement sur demande : seule la position du lieu est transmise */}
     <span className="uzu-actions uzu-actions--start">
+      <a className="button button--outline uzu-small-btn" href={mapHref(p)} target="_blank" rel="noopener noreferrer"><MapPin size={15} aria-hidden="true" />Voir sur la carte</a>
       <a className="button button--outline uzu-small-btn" href={routeHref(p)} target="_blank" rel="noopener noreferrer"><Navigation size={15} aria-hidden="true" />Itinéraire</a>
-      {p.url && <a className="button button--outline uzu-small-btn" href={p.url} target="_blank" rel="noopener noreferrer">{p.source === "osm" ? "Fiche OpenStreetMap" : "Site"}</a>}
+      {p.url && <a className="button button--outline uzu-small-btn" href={p.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />{p.source === "osm" ? "Fiche" : "Site"}</a>}
     </span>
-    {p.external && <span className="uzu-text uzu-small uzu-muted">Établissement trouvé dans des données publiques ({p.source === "osm" ? "© contributeurs OpenStreetMap" : "Data ES, ministère des Sports"}), non vérifié par UZU.</span>}
+    {p.external && <span className="uzu-text uzu-small uzu-muted">Trouvé dans des données publiques ({p.source === "osm" ? "© contributeurs OpenStreetMap" : "Data ES, ministère des Sports"}). UZU ne connaît ni ses horaires réels ni ses conditions d&apos;accès.</span>}
   </div>
 }
 

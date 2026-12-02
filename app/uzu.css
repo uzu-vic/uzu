@@ -916,7 +916,6 @@ button.uzu-jv-bar:hover .uzu-jv-bl { text-decoration: underline; }
 .uzu-rl-findrow .uzu-input { flex: 1; min-width: 0; }
 .uzu-rl-place { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #e9e4dd; border-radius: 14px; background: #fff; }
 .uzu-rl-place b { display: inline-flex; gap: 6px; align-items: center; }
-.uzu-rl-map { width: 100%; height: 180px; border: 0; border-radius: 10px; background: #f1ede8; }
 .uzu-rl-fail { border: 1px solid #f0c7cc; background: #fdf3f4; }
 .uzu-rl-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .uzu-rl-checks li { display: flex; gap: 6px; align-items: center; }
@@ -924,3 +923,34 @@ button.uzu-jv-bar:hover .uzu-jv-bl { text-decoration: underline; }
 .uzu-rl-checks li.ko { color: #b3261e; font-weight: 700; }
 .uzu-rl-rollcard.is-todo { border-color: #171717; box-shadow: 0 0 0 1px #171717 inset; }
 .uzu-rl-badge-off { background: #f1ede8; color: #6b645d; border-color: #e3ddd6; }
+
+/* Étape 3 — révision mobile : hiérarchie, actions principales, couleurs d'état */
+.uzu-rl-title { margin: 0; font-size: 22px; line-height: 1.15; }
+.uzu-rl-form { gap: 14px; }
+.uzu-rl-barsum { display: flex; flex-direction: column; gap: 1px; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #fff; border: 1px solid #e9e4dd; }
+.uzu-rl-barsum b { font-size: 14px; color: #171717; }
+.uzu-rl-barsum span { font-size: 12px; color: #5c554e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uzu-rl-badge-done { background: #171717; color: #fff; }
+.uzu-rl-todo { color: #171717; font-weight: 700; }
+.uzu-rl-group { display: grid; gap: 8px; }
+.uzu-rl-gtitle { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: #4a4540; }
+.uzu-rl-gtitle span { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #f1ece6; text-align: center; font-size: 11px; }
+.uzu-rl-danger-btn { color: #941b2b; border-color: #e7c9ce; }
+@media (max-width: 680px) {
+  /* Le contenu n'est jamais masqué par la barre du bas, y compris au-dessus de la zone du geste d'accueil (iPhone) */
+  .workspace { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .mobile-space-bar { padding-top: env(safe-area-inset-top); height: calc(58px + env(safe-area-inset-top)); }
+  .uzu-rl-title { font-size: 20px; }
+}
+/* Étape 3 — espacements resserrés, barre d'envoi sur fond du panneau */
+.uzu-rl-back { align-self: flex-start; margin: 0 0 6px; padding: 0; min-height: 40px; font-size: 14px; border: 0; background: transparent; color: #941b2b; font-weight: 700; display: inline-flex; gap: 6px; align-items: center; }
+.panel .uzu-submit-bar { background: linear-gradient(to top, #fff 78%, rgb(255 255 255 / 0)); margin: 0 -2px; padding: 10px 2px 12px; }
+.uzu-rl-place { gap: 2px; }
+.uzu-rl-place .uzu-text, .uzu-rl-place .uzu-dir-meta { margin: 0; }
+.uzu-rl-place .uzu-actions { margin-top: 8px; }
+.uzu-rl-sheet { gap: 10px; }
+.uzu-rl-sheet .uzu-text, .uzu-rl-form .uzu-text, .uzu-rl-list .uzu-text { margin: 0; }
+.uzu-rl-sheet .uzu-grid-gap, .uzu-rl-form.uzu-grid-gap, .uzu-rl-list.uzu-grid-gap { margin-top: 0; }
+.uzu-rl-phonerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.uzu-rl-safety { display: flex; gap: 6px; align-items: flex-start; }
+.uzu-rl-safety svg { flex: none; margin-top: 2px; }

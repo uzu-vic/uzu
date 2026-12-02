@@ -91,6 +91,7 @@ create table if not exists public.rouler_proposals (
   target        uuid not null,                       -- personne qui doit répondre
   version       int not null default 1 check (version >= 1),
   counters      int not null default 0 check (counters >= 0),
+  amends        int not null default 0 check (amends >= 0),     -- modifications par l'auteur de sa propre proposition
   starts_at     timestamptz not null,
   ends_at       timestamptz not null,
   tz            text not null,
@@ -129,13 +130,18 @@ create table if not exists public.rouler_proposal_events (
   id          bigserial primary key,
   proposal_id uuid not null references public.rouler_proposals (id) on delete cascade,
   version     int not null,
-  kind        text not null check (kind in ('sent','countered','accepted','declined','withdrawn','expired','cancelled','done')),
+  kind        text not null check (kind in ('sent','amended','countered','accepted','declined','withdrawn','expired','cancelled','done')),
   actor       uuid,                                   -- null : le serveur (expiration, fin)
   reason      text,
   snapshot    jsonb not null default '{}'::jsonb,
   client_key  text,
   at          timestamptz not null default now()
 );
+-- Rejouable sur une base où la table existe déjà (installation du 2/12/2026)
+alter table public.rouler_proposals add column if not exists amends int not null default 0;
+alter table public.rouler_proposal_events drop constraint if exists rouler_proposal_events_kind_check;
+alter table public.rouler_proposal_events add constraint rouler_proposal_events_kind_check
+  check (kind in ('sent','amended','countered','accepted','declined','withdrawn','expired','cancelled','done'));
 create index if not exists rouler_events_prop_idx on public.rouler_proposal_events (proposal_id, id);
 
 -- Temps confirmé : la base refuse deux périodes qui se chevauchent pour la même personne (D1, D4)
@@ -198,6 +204,7 @@ begin
   case p_type
     when 'recu'     then t := 'Nouvelle proposition de roulage'; b := v_when || ' (heure du lieu). Réponds avant le début.';
     when 'contre'   then t := 'Autre horaire proposé';           b := v_when || ' (heure du lieu). À toi de répondre.';
+    when 'modifie'  then t := 'Proposition modifiée';            b := v_when || ' (heure du lieu). L''ancienne version n''est plus valable.';
     when 'confirme' then t := 'Roulage confirmé';                b := v_when || ' (heure du lieu).';
     when 'refuse'   then t := 'Proposition refusée';             b := 'Rien n''a été confirmé.';
     when 'retire'   then t := 'Proposition retirée';             b := 'Rien n''a été confirmé.';
@@ -375,13 +382,13 @@ begin
     raise exception 'Horaire en dehors du temps commun : choisis un horaire dans la disponibilité affichée';
   end if;
   o_tz := s_rec.tz;
-  -- Début au quart d'heure (heure du lieu), ou sur une borne réelle du temps libre
+  -- Début toutes les 5 minutes (heure du lieu), ou sur une borne réelle du temps libre
   v_loc := o_start at time zone o_tz;
   v_bounds := array[s_rec.starts_at, s_oth.starts_at]
            || array(select upper(b.during) from public.rouler_bookings b where b.user_id in (v_me, v_other) and upper(b.during) > now()
                       and (v_self is null or b.proposal_id <> v_self));
-  if extract(minute from v_loc)::int % 15 <> 0 and not (o_start = any (v_bounds)) then
-    raise exception 'Heure de début : au quart d''heure, ou au début réel du temps commun';
+  if extract(minute from v_loc)::int % 5 <> 0 and not (o_start = any (v_bounds)) then
+    raise exception 'Heure de début : toutes les 5 minutes, ou au début réel du temps commun';
   end if;
   -- Temps déjà confirmé de l'un ou de l'autre (D4)
   if exists (select 1 from public.rouler_bookings b where b.user_id in (v_me, v_other) and b.during && tstzrange(o_start, o_end)
@@ -444,7 +451,7 @@ begin
                          and m.academy_id = op.show_club_id and m.status = 'active') then (select name from public.clubs where id = op.show_club_id) end),
     'starts_at', p.starts_at, 'ends_at', p.ends_at, 'tz', p.tz, 'minutes', (extract(epoch from (p.ends_at - p.starts_at)) / 60)::int,
     'min_minutes', p.min_minutes, 'discipline', p.discipline, 'intensity', p.intensity, 'intention', p.intention,
-    'counters', p.counters, 'counters_left', greatest(c.max_counters - p.counters, 0),
+    'counters', p.counters, 'counters_left', greatest(c.max_counters - p.counters, 0), 'amends_left', greatest(c.max_counters - p.amends, 0),
     'place', case when p.place_mode = 'tbd' then jsonb_build_object('mode', 'tbd') else jsonb_build_object(
        'mode', p.place_mode, 'source', pl.source, 'name', pl.name, 'category', pl.category, 'address', pl.address, 'city', pl.city,
        'lat', pl.lat, 'lon', pl.lon, 'hours', pl.hours, 'url', pl.url, 'external', pl.source <> 'uzu',
@@ -454,6 +461,7 @@ begin
        'counter',  v_state = 'pending' and v_uid = p.target and p.counters < c.max_counters,
        'decline',  v_state = 'pending' and v_uid = p.target,
        'withdraw', v_state = 'pending' and v_uid = p.author,
+       'amend',    v_state = 'pending' and v_uid = p.author and p.amends < c.max_counters,
        'cancel',   v_state = 'confirmed' and p.starts_at > now(),
        'share',    v_state in ('confirmed','done') and p.ends_at + make_interval(days => c.phone_keep_days) > now(),
        'log',      v_state = 'done' and not v_logged),
@@ -502,7 +510,7 @@ begin
   -- Quotas (anti-harcèlement)
   if exists (select 1 from public.rouler_proposals where user_lo = least(v_uid, a.user_id) and user_hi = greatest(v_uid, a.user_id) and status = 'pending'
               and public.rouler_pending_issue(rouler_proposals.*) is null) then
-    raise exception 'Une proposition est déjà en cours avec cette personne';
+    raise exception 'Une proposition est déjà en cours avec cette personne : modifie-la ou retire-la dans Mes roulages';
   end if;
   if (select count(*) from public.rouler_proposals where opener = v_uid and created_at > now() - interval '1 day') >= c.per_day then
     raise exception 'Limite de % nouvelles propositions par jour atteinte : réessaie demain', c.per_day;
@@ -529,7 +537,7 @@ begin
     values (least(v_uid, a.user_id), greatest(v_uid, a.user_id), v_uid, v_uid, a.user_id, t.o_start, t.o_end, t.o_tz, v_min, t.o_disc, t.o_int,
             t.o_intent, pl.o_mode, pl.o_id, v_key)
     returning * into r;
-  exception when unique_violation then raise exception 'Une proposition est déjà en cours avec cette personne';
+  exception when unique_violation then raise exception 'Une proposition est déjà en cours avec cette personne : modifie-la ou retire-la dans Mes roulages';
   end;
   perform public.rouler_event(r, 'sent', v_uid, null, v_key);
   perform public.rouler_notify(a.user_id, 'recu', r);
@@ -572,6 +580,42 @@ begin
    where id = r.id returning * into r;
   perform public.rouler_event(r, 'countered', v_uid, null, v_key);
   perform public.rouler_notify(r.target, 'contre', r);
+  return jsonb_build_object('ok', true, 'roll', public.rouler_view(r, v_uid));
+end $$;
+
+-- Modifier sa propre proposition (horaire, lieu, pratique) tant qu'elle est en attente : nouvelle version, l'ancienne
+-- n'est plus acceptable ; les rôles ne changent pas ; 3 modifications au plus. Jamais deux propositions actives pour la paire.
+create or replace function public.rouler_amend(p_id uuid, p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := public.uzu_require_auth(); r public.rouler_proposals; c public.rouler_settings := public.rouler_cfg();
+  t record; pl record; v_key text := nullif(p->>'client_key', ''); v_ver int; v_issue text;
+begin
+  perform public.rouler_actor(v_uid);
+  select * into r from public.rouler_proposals where id = p_id and v_uid in (user_lo, user_hi) for update;
+  if r.id is null then raise exception 'Proposition introuvable'; end if;
+  if v_key is not null and exists (select 1 from public.rouler_proposal_events where proposal_id = r.id and actor = v_uid
+                                    and kind = 'amended' and client_key = v_key) then
+    return jsonb_build_object('ok', true, 'roll', public.rouler_view(r, v_uid));
+  end if;
+  begin v_ver := (p->>'version')::int; exception when others then v_ver := null; end;
+  if r.status <> 'pending' then raise exception 'Cette proposition n''est plus en attente'; end if;
+  if r.author <> v_uid then raise exception 'Seule la personne qui a fait la dernière proposition peut la modifier'; end if;
+  if v_ver is distinct from r.version then raise exception 'La proposition a changé : recharge pour voir la dernière version'; end if;
+  v_issue := public.rouler_pending_issue(r);
+  if v_issue is not null then
+    perform public.rouler_close(r.id, 'expired', v_issue, null);
+    raise exception 'Cette proposition a expiré : rien n''a été confirmé';
+  end if;
+  if r.amends >= c.max_counters then raise exception 'Limite de % modifications atteinte : retire la proposition et propose à nouveau plus tard', c.max_counters; end if;
+  if coalesce((p->>'place_ack')::boolean, false) is not true then raise exception 'Coche l''avertissement sur le lieu'; end if;
+  select * into t from public.rouler_check_terms(v_uid, r.target, public.rouler_other(r, r.opener), p, r.min_minutes, r.id);
+  select * into pl from public.rouler_place_resolve(p->'place');
+  update public.rouler_proposals set version = version + 1, amends = amends + 1,
+    starts_at = t.o_start, ends_at = t.o_end, tz = t.o_tz, discipline = t.o_disc, intensity = t.o_int, intention = t.o_intent,
+    place_mode = pl.o_mode, place_id = pl.o_id, updated_at = now()
+   where id = r.id returning * into r;
+  perform public.rouler_event(r, 'amended', v_uid, null, v_key);
+  perform public.rouler_notify(r.target, 'modifie', r);
   return jsonb_build_object('ok', true, 'roll', public.rouler_view(r, v_uid));
 end $$;
 
@@ -722,7 +766,7 @@ begin
   select * into r from public.rouler_proposals where id = p_id and v_uid in (user_lo, user_hi);
   if r.id is null then raise exception 'Proposition introuvable'; end if;
   return public.rouler_view(r, v_uid) || jsonb_build_object('checks', case when r.status = 'pending' then public.rouler_checks(r) end,
-    'window', case when r.status = 'pending' and r.target = v_uid then public.rouler_window(r) end);
+    'window', case when r.status = 'pending' then public.rouler_window(r) end);
 end $$;
 
 -- Numéro au format international (+33…) ; français 0X XX XX XX XX accepté
@@ -848,7 +892,9 @@ language sql stable security definer set search_path = public as $$
            'common_minutes', (extract(epoch from (f.ce - f.cs)) / 60)::int,
            'disciplines', to_jsonb(f.disciplines), 'intensities', to_jsonb(f.intensities), 'places', to_jsonb(f.places), 'note', f.note,
            'pending', exists (select 1 from public.rouler_proposals x where x.user_lo = least(p_viewer, f.uid) and x.user_hi = greatest(p_viewer, f.uid)
-                               and x.status = 'pending' and x.starts_at > now()))
+                               and x.status = 'pending' and x.starts_at > now()),
+           'pending_id', (select x.id from public.rouler_proposals x where x.user_lo = least(p_viewer, f.uid) and x.user_hi = greatest(p_viewer, f.uid)
+                           and x.status = 'pending' and x.starts_at > now() limit 1))
     from f
    where (p_bmin is null and p_bmax is null)
       or (f.belt is not null and public.rouler_belt_rank(f.belt) between coalesce(p_bmin, 1) and coalesce(p_bmax, 5))
@@ -1071,7 +1117,7 @@ do $$ declare f text; begin
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated';
   end loop;
   foreach f in array array[
-    'rouler_propose(uuid, jsonb)', 'rouler_counter(uuid, jsonb)', 'rouler_accept(uuid, int, boolean)', 'rouler_decline(uuid, int)',
+    'rouler_propose(uuid, jsonb)', 'rouler_amend(uuid, jsonb)', 'rouler_counter(uuid, jsonb)', 'rouler_accept(uuid, int, boolean)', 'rouler_decline(uuid, int)',
     'rouler_withdraw(uuid, int)', 'rouler_cancel(uuid)', 'rouler_rolls()', 'rouler_roll(uuid)', 'rouler_share_contact(uuid, text)',
     'rouler_unshare_contact(uuid)', 'rouler_mark_logged(uuid)', 'rouler_notif_get()', 'rouler_notif_set(boolean)',
     'rouler_search(jsonb)', 'rouler_block(uuid)', 'rouler_report(uuid, text, text)'] loop

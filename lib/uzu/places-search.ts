@@ -10,7 +10,7 @@
 // résultats gardés 10 min en mémoire, délai court vers les fournisseurs, rien n'est journalisé.
 // Module sans dépendance à Next : testé directement par tests/places_unit.mjs.
 
-export type PlaceCat = "dojo" | "salle_combat" | "gymnase" | "complexe" | "fitness"
+export type PlaceCat = "dojo" | "salle_combat" | "salle_multisport" | "gymnase" | "complexe" | "fitness"
 export type Place = {
   source: "data_es" | "osm"; ref: string; name: string; category: PlaceCat; address: string; city: string; insee: string
   lat: string; lon: string; hours: string; url: string; exp: string; sig: string; km: number
@@ -20,12 +20,15 @@ type Fetch = typeof fetch
 
 export const DATA_ES = "https://equipements.sports.gouv.fr/api/explore/v2.1/catalog/datasets/data-es/records"
 export const PHOTON = "https://photon.komoot.io/api/"
+// Types Data ES relevés le 2/12/2026 (il n'existe pas de type « MMA » : ces salles sont des salles de boxe, des dojos ou de cours collectifs)
 export const DATA_ES_TYPES: Record<string, PlaceCat> = {
   "Dojo / Salle d'arts martiaux": "dojo", "Salle de boxe": "salle_combat", "Salle de lutte": "salle_combat",
-  "Salle multisports (gymnase)": "gymnase", "Salle de musculation/cardiotraining": "fitness", "Salle de cours collectifs": "fitness",
+  "Salle multisports (gymnase)": "gymnase", "Salle de gymnastique sportive": "salle_multisport",
+  "Salle de musculation/cardiotraining": "fitness", "Salle de cours collectifs": "fitness", "Salle de culturisme": "fitness",
 }
+// OpenStreetMap : clubs et salles de JJB, grappling, MMA (centres sportifs, dojos), enseignes de fitness (ON AIR, Fitness Park, Basic-Fit…)
 export const OSM_TAGS: Record<string, PlaceCat> = {
-  "leisure:fitness_centre": "fitness", "leisure:sports_centre": "complexe", "amenity:dojo": "dojo", "leisure:sports_hall": "gymnase",
+  "leisure:fitness_centre": "fitness", "amenity:gym": "fitness", "leisure:sports_centre": "complexe", "amenity:dojo": "dojo", "leisure:sports_hall": "gymnase",
 }
 const RADIUS_KM = 15, MAX = 25, TTL_MS = 10 * 60_000, SIG_S = 30 * 60, RATE_N = 30, RATE_MS = 10 * 60_000, TIMEOUT_MS = 4000
 const JSON_H = { "Content-Type": "application/json", "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }
