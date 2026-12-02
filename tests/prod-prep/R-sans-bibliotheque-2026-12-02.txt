@@ -1,0 +1,42 @@
+--- p0 (D1/D2 ✖ normaux en local : pg_cron/pg_net simulés)
+ A1 ✔   A2 ✔   A3 ✔   A4 ✔   A5 ✔   B1 ✔   B2 ✔   C1 ✔   C2 ✔   C3 ✔   C4 ✔   C5 ✔   C6 ✔   D1 ✖   D2 ✖   D3 ✔   D4 ✔   E1 ✖  
+--- p1
+ policy_def | 25
+ videos_files | 1
+--- 9b production
+---------------+-----------------+-------------------+----------------+---------------------+-----------------------
+ 1 | 2 | 3 | t | 0 | t
+--- p9
+ I1 ✔ 
+ I2 ✔ 
+ I3 ✔ 
+ I4 ✔ 
+ S0 ✔ 2026-12-02 15:04:55.15518+00
+ X1 ✔ 
+ X2 ✔ 
+ X3 ✔ uzu_perm_catalog(), uzu_perm_template(text)
+ X4 ✔ 
+ X5 ✔ 
+ X6 ✔ 
+ X7 ✔ 
+ X8 ✔ 
+ Z1 ✔ 
+ Z2 ✔ 
+ Z3 ✔ 
+ Z4 ✔ 
+ Z5 ✔ 
+ Z6 ✔ 
+ Z7 ✔ 
+--- vidéo Bibliothèque en ligne après déploiement : 1
+--- pR2
+ donnees_conservees | 23 | 176
+ fonctions_existantes_identiques | 102 | 
+ fonctions_ajoutees_accessibles_aux_comptes | 0 | 
+ regles_stockage_ajoutees_restantes | 0 | 
+--- après retour arrière
+vidéos Bibliothèque conservées: 1
+règles stockage existantes intactes: true
+fichiers pédagogiques existants identiques: true
+archive créée: 1
+lecture des techniques par un compte connecté après retour arrière : ERROR:  permission denied for function uzu_lib_visible 
+exit 0

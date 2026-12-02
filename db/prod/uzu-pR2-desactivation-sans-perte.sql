@@ -49,11 +49,18 @@ do $$ declare r record; sch text := 'uzu_archive_' || to_char(now(), 'YYYYMMDD_H
 end $$;
 
 -- 3. Fonctions ajoutées : plus aucun accès pour les comptes (le rôle serveur garde l'accès)
+-- Exception (production du 2/12/2026, Bibliothèque déjà au lot A) : uzu_is_platform_admin() reste appelable par les
+-- comptes connectés, car les trois règles de lecture du lot A (techniques, étapes, liens) l'utilisent après uzu-9.
+-- Elle ne fait que répondre « suis-je administrateur de la plateforme ? » pour la personne connectée.
 do $$ declare r record; begin
   for r in select p.oid::regprocedure as f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.prokind = 'f'
               and p.oid::regprocedure::text not in (select name from uzu_deploy.snapshot where kind = 'function') loop
-    execute format('revoke execute on function %s from public, anon, authenticated', r.f);
+    if r.f::text = 'uzu_is_platform_admin()' and exists (select 1 from uzu_deploy.snapshot where kind = 'table' and name = 'public.lib_techniques') then
+      execute format('revoke execute on function %s from public, anon', r.f);
+    else
+      execute format('revoke execute on function %s from public, anon, authenticated', r.f);
+    end if;
   end loop; end $$;
 
 -- 4. Règles de stockage ajoutées par le déploiement (Class Media, vidéos de la Bibliothèque) :
@@ -100,7 +107,8 @@ union all
 select 'fonctions_ajoutees_accessibles_aux_comptes', count(*), null from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public' and p.prokind = 'f'
    and p.oid::regprocedure::text not in (select name from uzu_deploy.snapshot where kind = 'function')
-   and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
+   and (has_function_privilege('anon', p.oid, 'execute') or (has_function_privilege('authenticated', p.oid, 'execute')
+        and not (p.oid::regprocedure::text = 'uzu_is_platform_admin()' and exists (select 1 from uzu_deploy.snapshot where kind = 'table' and name = 'public.lib_techniques'))))
 union all
 select 'regles_stockage_ajoutees_restantes', count(*), null from pg_policies
  where schemaname = 'storage' and ('storage.' || tablename || '#' || policyname) not in (select name from uzu_deploy.snapshot where kind = 'policy');

@@ -27,10 +27,15 @@ c(n, controle, ok, detail) as (
     not exists (select 1 from snap where kind = 'table' and to_regclass(name) is null), ''
   union all select 'X2', 'Toutes les règles d''accès existantes sont toujours là',
     not exists (select 1 from snap s where kind = 'policy' and not exists (select 1 from pg_policies p where p.schemaname || '.' || p.tablename || '#' || p.policyname = s.name)), ''
-  union all select 'X3', 'Fonctions existantes : seules uzu_perm_catalog et uzu_perm_template ont changé (attendu)',
+  union all select 'X3', 'Fonctions existantes : seules uzu_perm_catalog, uzu_perm_template et celles du lot A de la Bibliothèque ont changé (attendu)',
     (select coalesce(array_agg(name order by name), '{}') from snap where kind = 'function'
       and (to_regprocedure(name) is null or pg_get_functiondef(name::regprocedure) is distinct from definition))
-      <@ array['uzu_perm_catalog()', 'uzu_perm_template(text)'],
+      <@ array['uzu_perm_catalog()', 'uzu_perm_template(text)',
+               'library_archive_item(uuid)', 'library_context()', 'library_delete_collection(uuid)', 'library_review_item(uuid,text,text,jsonb)',
+               'library_save_collection(uuid,text,text,integer,jsonb)', 'library_save_item(uuid,jsonb,boolean)', 'library_set_disciplines(text[])',
+               'library_set_hidden(text,boolean)', 'uzu_lib_disciplines(uuid)', 'uzu_lib_event(uuid,uuid,text,jsonb)', 'uzu_lib_member(uuid)',
+               'uzu_lib_url_ok(text)', 'uzu_lib_visible(text)']
+    and not exists (select 1 from snap where kind = 'function' and to_regprocedure(name) is null),
     coalesce((select string_agg(name, ', ') from snap where kind = 'function'
       and (to_regprocedure(name) is null or pg_get_functiondef(name::regprocedure) is distinct from definition)), '')
   union all select 'X4', 'Catalogue des droits : les 15 types existants sont toujours présents',
@@ -42,11 +47,16 @@ c(n, controle, ok, detail) as (
   union all select 'X6', 'Vidéos pédagogiques existantes : fichiers identiques (hors sous-dossiers Bibliothèque <club>/lib/)',
     (select md5(coalesce(string_agg(id::text || name || coalesce(metadata::text, '') || coalesce(updated_at::text, ''), '|' order by name), '')) from storage.objects
       where bucket_id = 'videos' and name not like '%/lib/%') is not distinct from (select definition from snap where kind = 'videos_files'), ''
-  union all select 'X7', 'Règles d''accès existantes : définitions identiques (lecture, envoi, suppression)',
+  union all select 'X7', 'Règles d''accès existantes : définitions identiques (lecture, envoi, suppression), hors les 3 règles du lot A vues en X8',
     not exists (select 1 from snap s join pg_policies p on p.schemaname || '.' || p.tablename || '#' || p.policyname = s.name
-      where s.kind = 'policy_def' and md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '') || '|' || p.roles::text) <> s.definition),
+      where s.kind = 'policy_def' and md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '') || '|' || p.roles::text) <> s.definition
+        and s.name not in ('public.lib_techniques#uzu_lib_tech_select', 'public.lib_flow_steps#uzu_lib_step_select', 'public.lib_flow_step_techniques#uzu_lib_steptech_select')),
     coalesce((select string_agg(s.name, ', ') from snap s join pg_policies p on p.schemaname || '.' || p.tablename || '#' || p.policyname = s.name
-      where s.kind = 'policy_def' and md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '') || '|' || p.roles::text) <> s.definition), '')
+      where s.kind = 'policy_def' and md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '') || '|' || p.roles::text) <> s.definition
+        and s.name not in ('public.lib_techniques#uzu_lib_tech_select', 'public.lib_flow_steps#uzu_lib_step_select', 'public.lib_flow_step_techniques#uzu_lib_steptech_select')), '')
+  union all select 'X8', 'Bibliothèque du lot A : ses 3 règles de lecture masquent désormais les fiches archivées (attendu, plus strict)',
+    (select count(*) from pg_policies where policyname in ('uzu_lib_tech_select', 'uzu_lib_step_select', 'uzu_lib_steptech_select')
+       and qual like '%uzu_lib_visible%' and qual like '%uzu_is_platform_admin%') = 3, ''
   -- Installation
   union all select 'I1', 'Les 23 nouvelles tables existent, règles d''accès (RLS) activées',
     (select count(*) from nouvelles n join pg_class c on c.relname = n.t and c.relnamespace = 'public'::regnamespace where c.relrowsecurity) = 23, ''

@@ -1,0 +1,43 @@
+lot A installé (état réel de la production)
+--- p0 (D1/D2 ✖ normaux en local : pg_cron/pg_net simulés)
+ A1 ✔   A2 ✔   A3 ✔   A4 ✔   A5 ✔   B1 ✔   B2 ✔   C1 ✔   C2 ✔   C3 ✔   C4 ✔   C5 ✔   C6 ✔   D1 ✖   D2 ✖   D3 ✔   D4 ✔   E1 ✖  
+--- p1
+ policy_def | 37
+ videos_files | 1
+--- 9b production
+---------------+-----------------+-------------------+----------------+---------------------+-----------------------
+ 1 | 2 | 3 | t | 0 | t
+--- p9
+ I1 ✔ 
+ I2 ✔ 
+ I3 ✔ 
+ I4 ✔ 
+ S0 ✔ 2026-12-02 15:05:06.160686+00
+ X1 ✔ 
+ X2 ✔ 
+ X3 ✔ uzu_perm_template(text), uzu_perm_catalog(), library_set_disciplines(text[]), library_save_item(uuid,jsonb,boolean), library_review_item(uuid,text,text,jsonb), library_set_hidden(text,boolean), library_save_collection(uuid,text,text,integer,jsonb)
+ X4 ✔ 
+ X5 ✔ 
+ X6 ✔ 
+ X7 ✔ 
+ X8 ✔ 
+ Z1 ✔ 
+ Z2 ✔ 
+ Z3 ✔ 
+ Z4 ✔ 
+ Z5 ✔ 
+ Z6 ✔ 
+ Z7 ✔ 
+--- vidéo Bibliothèque en ligne après déploiement : 1
+--- pR2
+ donnees_conservees | 11 | 2
+ fonctions_existantes_identiques | 115 | 
+ fonctions_ajoutees_accessibles_aux_comptes | 0 | 
+ regles_stockage_ajoutees_restantes | 0 | 
+--- après retour arrière
+vidéos Bibliothèque conservées: 1
+règles stockage existantes intactes: true
+fichiers pédagogiques existants identiques: true
+archive créée: 1
+lecture des techniques par un compte connecté après retour arrière : ok 60 
+exit 0
