@@ -29,9 +29,9 @@ function Heading({ sub }: { sub?: string }) {
 function Back({ onClick, children = "Retour" }: { onClick: () => void; children?: React.ReactNode }) {
   return <button type="button" className="button button--outline uzu-small-btn uzu-lib-back" onClick={onClick}><ArrowLeft size={15} aria-hidden="true" />{children}</button>
 }
-function Chips<T extends string>({ label, all, value, onChange, lbl, multi = true }: { label: string; all: T[]; value: T[]; onChange: (v: T[]) => void; lbl: (v: T) => string; multi?: boolean }) {
+function Chips<T extends string>({ label, all, value, onChange, lbl, multi = true, off }: { label: string; all: T[]; value: T[]; onChange: (v: T[]) => void; lbl: (v: T) => string; multi?: boolean; off?: (v: T) => boolean }) {
   return <div className="uzu-field"><span className="uzu-label">{label}</span><div className="uzu-chips uzu-chips--small" role="group" aria-label={label}>
-    {all.map(k => <button key={k} type="button" className={value.includes(k) ? "on" : ""} aria-pressed={value.includes(k)} onClick={() => onChange(multi ? toggle(value, k) : [k])}>{lbl(k)}</button>)}
+    {all.map(k => <button key={k} type="button" className={value.includes(k) ? "on" : ""} aria-pressed={value.includes(k)} disabled={off?.(k)} onClick={() => onChange(multi ? toggle(value, k) : [k])}>{lbl(k)}</button>)}
   </div></div>
 }
 // Grille des moments : « Maintenant » mis en avant, puis 30 min, 1 h, 2 h, 4 h, Autre ; chaque bouton montre l'heure obtenue
@@ -317,7 +317,13 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
   const [slotId, setSlotId] = useState<string | null>(defSlot?.id || null)
   const slot = slots.find(a => a.id === slotId) || null
   const [when, setWhen] = useState<When>(defSlot ? "slot" : "now")
-  const [minutes, setMinutes] = useState(60)
+  const [minutes, setMinutes] = useState(30)   // durée minimale ensemble : 30 min par défaut
+  // « Mon créneau » : temps réellement restant (à partir de maintenant si le créneau est en cours) ; les durées plus longues sont grisées
+  const [tick, setTick] = useState(0)
+  useEffect(() => { if (when !== "slot") return; const i = window.setInterval(() => setTick(x => x + 1), 30000); return () => window.clearInterval(i) }, [when])
+  const left = when === "slot" && slot ? Math.floor((Date.parse(slot.ends_at) - Math.max(Date.parse(slot.starts_at), serverNow().getTime())) / 60000) : Infinity
+  const tooLong = minutes > left
+  void tick
   const home = communeOf(p.home_insee, p.home_commune)
   const [picked, setPicked] = useState<Commune | null>(null)   // commune choisie à la main ; sinon celle du créneau ou la dernière
   const commune: Commune | null = picked || (when === "slot" && slot ? communeOf(slot.insee, slot.commune) : (lastCommune() || home))
@@ -330,7 +336,7 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
   const blocked = p.status === "paused" || p.visibility === "hidden"
   const travelSlot = slots.find(a => a.is_travel) || null
   useEffect(() => {
-    if (blocked || (!commune && when !== "slot")) return
+    if (blocked || (!commune && when !== "slot") || tooLong) return
     let live = true; setBusy(true); setErr("")
     const t = window.setTimeout(() => roulerSearch({ insee: when === "slot" && !picked ? null : commune?.insee, radius, when, minutes, slot: when === "slot" ? slotId : null,
       date: when === "custom" ? date : undefined, time: when === "custom" ? time : undefined, disc, intensity, belt_min: bmin || null, belt_max: bmax || null }).then(r => {
@@ -338,13 +344,14 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
     }), 250)
     return () => { live = false; window.clearTimeout(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [commune?.insee, radius, when, minutes, slotId, date, time, disc, intensity, bmin, bmax, blocked, picked, run])
+  }, [commune?.insee, radius, when, minutes, slotId, date, time, disc, intensity, bmin, bmax, blocked, picked, run, tooLong])
   const wtz = res?.window?.tz || tz
   const summary = res?.window ? (when === "slot"
     ? `Dans ton créneau ${fmtTime(res.window.start, wtz)} → ${fmtTime(res.window.end, wtz)}, au moins ${fmtMinutes(res.required_minutes || minutes)} en commun`
     : when === "now" ? `Dispo maintenant et jusqu'à ${fmtTime(res.window.end, wtz)} au moins`
     : `Dispo ${dayLabel(res.window.start, wtz).toLowerCase()} de ${fmtTime(res.window.start, wtz)} à ${fmtTime(res.window.end, wtz)}`) : ""
   const n = res?.results?.length || 0
+  const lower = COMMON_MINUTES.filter(x => x < minutes && x <= left).pop()   // durée plus courte proposée, jamais appliquée d'office
   return <>
     <div className="uzu-actions uzu-actions--start uzu-rl-menu">
       <button type="button" className="button button--dark uzu-small-btn" onClick={onDispo}><CalendarDays size={15} aria-hidden="true" />Je suis dispo</button>
@@ -369,7 +376,12 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
                 {slots.map(a => <option key={a.id} value={a.id}>{a.commune} · {rangeLine(a.starts_at, a.ends_at, a.tz)}</option>)}</select>}
             </>} />
           {when === "custom" && <DateTime idp="rl-se" date={date} time={time} onDate={setDate} onTime={setTime} tz={tz} />}
-          <Chips label="Temps commun minimum" all={COMMON_MINUTES.map(String)} value={[String(minutes)]} onChange={v => setMinutes(Number(v[0]))} lbl={v => fmtMinutes(Number(v))} multi={false} />
+          <Chips label="Durée minimale ensemble" all={COMMON_MINUTES.map(String)} value={[String(minutes)]} onChange={v => setMinutes(Number(v[0]))} lbl={v => fmtMinutes(Number(v))} multi={false}
+            off={v => Number(v) > left} />
+          {when === "slot" && slot && (left < COMMON_MINUTES[0]
+            ? <p className="uzu-text uzu-small uzu-rl-warn" role="status">Il reste moins de 30 min sur ton créneau : prolonge-le dans Mes créneaux pour chercher un partenaire.</p>
+            : tooLong ? <p className="uzu-text uzu-small uzu-rl-warn" role="status">Il reste {fmtMinutes(left)} sur ton créneau : choisis une durée minimale ensemble plus courte.</p>
+            : <p className="uzu-text uzu-small uzu-muted">Minimum de temps commun, pas une durée d&apos;entraînement : vous fixerez ensemble l&apos;heure et la durée.</p>)}
           <CommunePicker id="rl-search" label="Où" value={commune} onPick={c => { setPicked(c); rememberCommune(c) }} />
           {when === "slot" && <p className="uzu-text uzu-small uzu-muted">Commune de ton créneau par défaut ; en changer ne modifie ni ton créneau ni ta ville habituelle.</p>}
           <div className="uzu-field"><span className="uzu-label">Rayon</span><div className="uzu-chips uzu-chips--small">{[10, 25, 50].map(r => <button key={r} type="button" className={radius === r ? "on" : ""} aria-pressed={radius === r} onClick={() => setRadius(r)}>{r} km</button>)}</div></div>
@@ -385,23 +397,25 @@ function Search({ me, initialSlot, onOpen, onDispo, onMine, onProfile, onVisible
               <label><span>De</span><select className="uzu-input" aria-label="Ceinture minimale" value={bmin} onChange={e => setBmin(e.target.value as Belt | "")}><option value="">Indifférent</option>{BELTS.map(b => <option key={b} value={b}>{BELT_LBL[b]}</option>)}</select></label>
               <label><span>À</span><select className="uzu-input" aria-label="Ceinture maximale" value={bmax} onChange={e => setBmax(e.target.value as Belt | "")}><option value="">Indifférent</option>{BELTS.map(b => <option key={b} value={b}>{BELT_LBL[b]}</option>)}</select></label></div></div>
           </>}
-          {summary && <div className="uzu-rl-sum"><b>{summary}</b><span>{when === "now" ? "Créneau déjà commencé, avec au moins " + fmtMinutes(minutes) + " devant lui" : `Au moins ${fmtMinutes(res?.required_minutes || minutes)} en commun`} · heure {tzName(wtz) ? `de ${tzName(wtz)}` : "locale"}</span></div>}
+          {summary && !tooLong && <div className="uzu-rl-sum"><b>{summary}</b><span>{when === "now" ? "Créneau déjà commencé, avec au moins " + fmtMinutes(minutes) + " devant lui" : `Au moins ${fmtMinutes(res?.required_minutes || minutes)} ensemble`} · heure {tzName(wtz) ? `de ${tzName(wtz)}` : "locale"}</span></div>}
         </section>
         {!slots.length && <p className="uzu-text uzu-small uzu-muted" role="status">Tu cherches sans être montré : déclare-toi dispo pour que d&apos;autres te trouvent. Visibilité : {VIS_LBL[p.visibility]}.</p>}
         {!commune && when !== "slot" ? <p className="uzu-text uzu-muted">Choisis une ville pour voir les partenaires autour.</p>
+          : tooLong ? null
           : err ? <div className="uzu-banner uzu-banner--error" role="alert">{err}</div>
           : res?.need ? <div className="uzu-banner" role="status">{NEED_MSG[res.need] || "Recherche indisponible."}</div>
           : busy && !res ? <div className="uzu-banner" aria-busy="true">Recherche…</div>
           : res && <section aria-label="Partenaires trouvés" aria-busy={busy}>
-            {n > 0 ? <p className="uzu-text uzu-small" role="status"><b>{n} partenaire{n > 1 ? "s" : ""} avec au moins {fmtMinutes(res.required_minutes || minutes)} en commun</b> · à moins de {res.radius} km de {res.commune?.nom}{(bmin || bmax) ? " · ceux qui n'affichent pas leur ceinture sont exclus quand le niveau est filtré" : ""}</p>
-              : <div className="panel uzu-panel-col uzu-grid-gap" role="status"><h3 className="uzu-h3">Personne avec au moins {fmtMinutes(res.required_minutes || minutes)} en commun{when === "now" ? " maintenant" : ""}</h3>
-                <p className="uzu-text uzu-small uzu-muted">À moins de {res.radius} km de {res.commune?.nom}.</p>
+            {n > 0 ? <p className="uzu-text uzu-small" role="status"><b>{n} partenaire{n > 1 ? "s" : ""} avec au moins {fmtMinutes(res.required_minutes || minutes)} ensemble</b> · à moins de {res.radius} km de {res.commune?.nom}{(bmin || bmax) ? " · ceux qui n'affichent pas leur ceinture sont exclus quand le niveau est filtré" : ""}</p>
+              : <div className="panel uzu-panel-col uzu-grid-gap" role="status"><h3 className="uzu-h3">Personne avec au moins {fmtMinutes(res.required_minutes || minutes)} ensemble{when === "now" ? " maintenant" : ""}</h3>
+                <p className="uzu-text uzu-small uzu-muted">À moins de {res.radius} km de {res.commune?.nom}. Tes critères restent inchangés tant que tu ne choisis pas une option.</p>
                 <div className="uzu-actions uzu-actions--start">
+                  {lower && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setMinutes(lower)}>Réduire à {fmtMinutes(lower)} ensemble</button>}
                   {when === "now" && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setWhen("120")}>Voir dans 2 h</button>}
                   {radius < 50 && <button type="button" className="button button--outline uzu-small-btn" onClick={() => setRadius(radius === 10 ? 25 : 50)}>Élargir à {radius === 10 ? 25 : 50} km</button>}
                   {!slots.length && <button type="button" className="button button--dark uzu-small-btn" onClick={onDispo}>Je suis dispo maintenant</button>}
                 </div></div>}
-            <ul className="uzu-dir-list">{(res.results || []).map(x => <li key={x.handle}><PartnerCard p={x} win={res.window!} onOpen={() => onOpen(x, wtz)} /></li>)}</ul>
+            <ul className="uzu-dir-list">{(res.results || []).map(x => <li key={x.handle}><PartnerCard p={x} win={res.when === "slot" ? res.window! : { start: res.window!.start, end: new Date(Math.max(Date.parse(res.window!.end), Date.parse(x.common_end))).toISOString() }} onOpen={() => onOpen(x, wtz)} /></li>)}</ul>
           </section>}
       </>}
   </>

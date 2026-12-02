@@ -42,13 +42,14 @@ class RMock(Mock):
         for a in s.avails:
             x = {k: v for k, v in a.items() if not k.startswith("_")}
             x["starts_at"], x["ends_at"] = iso(a["_a"]), iso(a["_b"]); x["state"] = "current" if a["_a"] <= s.T else "upcoming"
-            x["compatible"] = len(s.match(a["insee"], max(a["_a"], s.T), a["_b"], min(M(60), a["_b"] - max(a["_a"], s.T))))
+            x["compatible"] = len(s.match(a["insee"], max(a["_a"], s.T), a["_b"], M(30)))
             L.append(x)
         return {"now": iso(s.T), "minor": s.minor, "name": s.name, "belt": s.belt, "clubs": s.clubs, "profile": s.profile, "availabilities": sorted(L, key=lambda x: x["starts_at"])}
-    def match(s, insee, w0, w1, req):
+    def match(s, insee, w0, w1, req, anchor=False):
         out = []
         for p in s.partners:
             if p["_insee"] != insee or p["handle"] in s.blocks or p["ends_at"] <= s.T: continue
+            if anchor and p["starts_at"] > w0: continue
             cs, ce = max(p["starts_at"], w0), min(p["ends_at"], w1)
             if ce > cs and ce - cs >= req:
                 x = {k: v for k, v in p.items() if not k.startswith("_")}
@@ -101,20 +102,23 @@ class RMock(Mock):
                     if not pr: return J({"need": "activate"})
                     if pr["status"] == "paused": return J({"need": "paused"})
                     if pr["visibility"] == "hidden": return J({"need": "visible"})
-                    mins, when = p.get("minutes", 60), p.get("when", "now")
+                    mins, when = p.get("minutes", 30), p.get("when", "now")
+                    if mins not in (30, 60, 90, 120): return E("Durée minimale ensemble : 30 min, 1 h, 1 h 30 ou 2 h")
+                    req = M(mins)
                     if when == "slot":
                         sl = next(x for x in s.avails if x["id"] == p["slot"]); insee = p.get("insee") or sl["insee"]
-                        w0 = max(sl["_a"], s.T); w1 = sl["_b"]; req = min(M(mins), w1 - w0)
+                        w0 = max(sl["_a"], s.T); w1 = wend = sl["_b"]
+                        if req > w1 - w0: return E("Durée minimale ensemble plus longue que le temps restant sur ton créneau : choisis une durée plus courte")
+                        L = s.match(insee, w0, w1, req)
                     else:
                         insee = p["insee"]
                         w0 = datetime.datetime.fromisoformat(f'{p["date"]}T{p["time"]}').replace(tzinfo=PARIS).astimezone(UTC) if when == "custom" else s.T + M({"now": 0, "30": 30, "60": 60, "120": 120, "240": 240}[when])
-                        w1 = w0 + M(mins); req = M(mins)
-                    L = s.match(insee, w0, w1, req)
+                        wend = w0 + req; L = s.match(insee, w0, w0 + datetime.timedelta(days=1), req, anchor=True)
                     if p.get("disc"): L = [x for x in L if p["disc"] in x["disciplines"]]
                     if p.get("belt_min") or p.get("belt_max"): L = [x for x in L if x["belt"] and RANK.get(p.get("belt_min") or "blanche") <= RANK[x["belt"]] <= RANK.get(p.get("belt_max") or "noire")]
                     nom, dep = COMMUNE_TZ.get(insee, ("Grigny", "91"))
                     return J({"commune": {"insee": insee, "nom": nom, "dep": dep, "tz": "Europe/Paris"}, "radius": p.get("radius", 25), "when": when, "minutes": mins,
-                              "required_minutes": int(req.total_seconds() // 60), "window": {"start": iso(w0), "end": iso(w1), "tz": "Europe/Paris"}, "now": iso(s.T), "results": L})
+                              "required_minutes": int(req.total_seconds() // 60), "window": {"start": iso(w0), "end": iso(wend), "tz": "Europe/Paris"}, "now": iso(s.T), "results": L})
                 if fn == "rouler_block": s.blocks.append(a["p_handle"]); return J(True)
                 if fn == "rouler_my_blocks": return J([{"key": "k-" + h, "name": next(x["name"] for x in s.partners if x["handle"] == h), "at": "2026-11-20T10:00:00Z"} for h in s.blocks])
                 if fn == "rouler_unblock": s.blocks = [h for h in s.blocks if "k-" + h != a["p_key"]]; return J(True)
@@ -167,14 +171,19 @@ with sync_playwright() as p:
         check(f"[{name}] activation : 3 accords, ville habituelle, visibilité « Mes clubs »", a.get("adult") and a.get("consent") and a.get("safety") and a.get("home_insee") == "91286" and a.get("visibility") == "clubs", a)
         # ------------------------------------------------------------ 2. recherche : raccourcis et temps commun
         sa = lastp(m, "rouler_search")
-        check(f"[{name}] recherche par défaut : « Maintenant », 1 h en commun, ville habituelle, aucun identifiant", sa == {"insee": "91286", "radius": 25, "when": "now", "minutes": 60}, sa)
-        check(f"[{name}] « Maintenant » : seulement Kevin (commencé, 1 h devant lui) ; Sam (30 min restantes) et Lou (pas commencé) exclus", names(pg) == ["Kevin T."], names(pg))
+        check(f"[{name}] recherche par défaut : « Maintenant », durée minimale ensemble 30 min, ville habituelle, aucun identifiant", sa == {"insee": "91286", "radius": 25, "when": "now", "minutes": 30}, sa)
+        grp = pg.get_by_role("group", name="Durée minimale ensemble")
+        check(f"[{name}] libellé « Durée minimale ensemble », 4 durées, 30 min choisie par défaut",
+              grp.count() == 1 and grp.locator("button").all_inner_texts() == ["30 min", "1 h", "1 h 30", "2 h"] and grp.locator("button.on").inner_text() == "30 min")
+        check(f"[{name}] « Maintenant », 30 min : Kevin et Sam (exactement 30 min restantes, égalité comprise) ; Lou (pas commencé) exclu", names(pg) == ["Kevin T.", "Sam T."], names(pg))
         card = pg.locator(".uzu-rl-card").first.inner_text() if pg.locator(".uzu-rl-card").count() else ""
-        check(f"[{name}] carte : horaire du partenaire, temps en commun, frise toi / partenaire / commun, demande « bientôt » désactivée",
-              f"{hm(m.T - M(30))} → {hm(m.T + M(120))}" in card and f"en commun · {hm(m.T)} → {hm(m.T + M(60))}" in card
+        check(f"[{name}] carte : horaire du partenaire, horaires communs réels (2 h, jusqu'à la fin de son créneau), frise, demande « bientôt » désactivée",
+              f"{hm(m.T - M(30))} → {hm(m.T + M(120))}" in card and f"en commun · {hm(m.T)} → {hm(m.T + M(120))}" in card and pg.locator(".uzu-rl-card").first.locator(".uzu-rl-common b").inner_text() == "2 h"
               and pg.locator(".uzu-rl-card").first.locator(".uzu-rl-tr").count() == 3 and pg.get_by_role("button", name="Proposer un roulage · bientôt").first.is_disabled(), card[:300])
         check(f"[{name}] résultats : ni identifiant, ni courriel, ni ville habituelle", not leaks(card), leaks(card))
         sh(pg, "2-maintenant")
+        grp.get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(900)
+        check(f"[{name}] « Maintenant », 1 h : Kevin seul ; Sam (30 min) exclu", names(pg) == ["Kevin T."] and lastp(m, "rouler_search").get("minutes") == 60, names(pg))
         quick(pg, "30 min")
         check(f"[{name}] « Dans 30 min » : Kevin et Lou", names(pg) == ["Kevin T.", "Lou T."] and lastp(m, "rouler_search").get("when") == "30", names(pg))
         quick(pg, "1 h")
@@ -183,11 +192,17 @@ with sync_playwright() as p:
         check(f"[{name}] « Dans 2 h » : Inès seule", names(pg) == ["Ines T."], names(pg))
         quick(pg, "4 h")
         t = content(pg)
-        check(f"[{name}] « Dans 4 h » : personne, avec propositions (élargir, se déclarer dispo)", names(pg) == [] and "Personne avec au moins 1 h en commun" in t and pg.get_by_role("button", name="Élargir à 50 km").count() == 1, t[:200])
+        n_before = len(m.last("rouler_search") or [])
+        check(f"[{name}] « Dans 4 h » : personne ; propositions explicites (réduire à 30 min, élargir), critères inchangés",
+              names(pg) == [] and "Personne avec au moins 1 h ensemble" in t and pg.get_by_role("button", name="Élargir à 50 km").count() == 1
+              and pg.get_by_role("button", name="Réduire à 30 min ensemble").count() == 1 and grp.locator("button.on").inner_text() == "1 h"
+              and lastp(m, "rouler_search").get("radius") == 25, t[:200])
+        pg.get_by_role("button", name="Réduire à 30 min ensemble").click(); pg.wait_for_timeout(900)
+        check(f"[{name}] « Réduire à 30 min » : appliqué seulement après le clic, nouvelle recherche à 30 min",
+              lastp(m, "rouler_search").get("minutes") == 30 and lastp(m, "rouler_search").get("when") == "240" and grp.locator("button.on").inner_text() == "30 min"
+              and len(m.last("rouler_search")) == n_before + 1)
         pg.locator(".uzu-rl-now").click(); pg.wait_for_timeout(500)
-        pg.get_by_role("group", name="Temps commun minimum").get_by_role("button", name="30 min").click(); pg.wait_for_timeout(900)
-        check(f"[{name}] temps commun 30 min : « Maintenant » trouve Kevin et Sam", names(pg) == ["Kevin T.", "Sam T."] and lastp(m, "rouler_search").get("minutes") == 30, names(pg))
-        pg.get_by_role("group", name="Temps commun minimum").get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(600)
+        grp.get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(600)
         pg.locator(".uzu-rl-quick button", has_text="Autre").click(); pg.wait_for_timeout(500)
         pg.locator("#rl-se-time").select_option("12:00"); pg.wait_for_timeout(900)
         sa = lastp(m, "rouler_search")
@@ -208,8 +223,27 @@ with sync_playwright() as p:
               a.get("when") == "30" and a.get("minutes") == 90 and a.get("is_travel") is False and a.get("insee") == "91286" and not a.get("date"), a)
         sa = lastp(m, "rouler_search")
         check(f"[{name}] après publication : recherche sur « Mon créneau »", sa.get("when") == "slot" and str(sa.get("slot", "")).startswith("av-") and pg.locator(".uzu-rl-mine.on").count() == 1, sa)
-        check(f"[{name}] Mon créneau ({hm(m.T + M(30))} → {hm(m.T + M(120))}) : Kevin et Lou ont au moins 1 h en commun",
-              names(pg) == ["Kevin T.", "Lou T."] and f"{hm(m.T + M(30))} → {hm(m.T + M(120))}" in pg.locator(".uzu-rl-mine").inner_text(), names(pg))
+        grp = pg.get_by_role("group", name="Durée minimale ensemble")
+        b2 = grp.get_by_role("button", name="2 h", exact=True)
+        check(f"[{name}] Mon créneau ({hm(m.T + M(30))} → {hm(m.T + M(120))}, 1 h 30) : 2 h grisée, 30 min / 1 h / 1 h 30 disponibles",
+              b2.is_disabled() and not grp.get_by_role("button", name="1 h 30").is_disabled() and f"{hm(m.T + M(30))} → {hm(m.T + M(120))}" in pg.locator(".uzu-rl-mine").inner_text())
+        check(f"[{name}] Mon créneau, 30 min : Kevin, Lou et Inès (exactement 30 min communes)", names(pg) == ["Ines T.", "Kevin T.", "Lou T."] and lastp(m, "rouler_search").get("minutes") == 30, names(pg))
+        grp.get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(900)
+        check(f"[{name}] Mon créneau, 1 h : Kevin et Lou ; Inès (30 min) exclue", names(pg) == ["Kevin T.", "Lou T."], names(pg))
+        grp.get_by_role("button", name="1 h 30").click(); pg.wait_for_timeout(900)
+        card = pg.locator(".uzu-rl-card").first.inner_text() if pg.locator(".uzu-rl-card").count() else ""
+        check(f"[{name}] Mon créneau, 1 h 30 (= tout le temps restant) : Kevin seul, horaires communs {hm(m.T + M(30))} → {hm(m.T + M(120))}",
+              names(pg) == ["Kevin T."] and f"en commun · {hm(m.T + M(30))} → {hm(m.T + M(120))}" in card, names(pg))
+        pg.locator(".uzu-rl-now").click(); pg.wait_for_timeout(700)
+        grp.get_by_role("button", name="2 h", exact=True).click(); pg.wait_for_timeout(700)
+        n_before = len(m.last("rouler_search") or [])
+        pg.locator(".uzu-rl-mine").click(); pg.wait_for_timeout(900)
+        t = content(pg)
+        check(f"[{name}] 2 h choisie puis « Mon créneau » (1 h 30 restante) : 2 h grisée et non remplacée d'office, message, aucune recherche",
+              grp.locator("button.on").inner_text() == "2 h" and b2.is_disabled() and "choisis une durée minimale ensemble plus courte" in t
+              and len(m.last("rouler_search") or []) == n_before and pg.locator(".uzu-rl-card").count() == 0, t[:300])
+        grp.get_by_role("button", name="1 h", exact=True).click(); pg.wait_for_timeout(900)
+        check(f"[{name}] durée plus courte choisie : la recherche reprend", names(pg) == ["Kevin T.", "Lou T."], names(pg))
         pg.locator(".uzu-rl-menu").get_by_role("button", name="Je suis dispo").click(); pg.wait_for_timeout(600)
         pg.get_by_role("button", name="Publier et voir les partenaires").click(); pg.wait_for_timeout(900)
         check(f"[{name}] « Maintenant » 2 h par-dessus le créneau de 30 min : refusé (créneaux qui se chevauchent)",
@@ -218,8 +252,8 @@ with sync_playwright() as p:
         # ------------------------------------------------------------ 4. Mes créneaux
         if pg.locator(".uzu-rl-menu").count(): pg.locator(".uzu-rl-menu").get_by_role("button", name="Mes créneaux (1)").click(); pg.wait_for_timeout(700)
         t = content(pg)
-        check(f"[{name}] Mes créneaux : « Dans 30 min », horaire, 2 partenaires compatibles, Modifier / Annuler",
-              "Dans 30 min" in t and f"{hm(m.T + M(30))} → {hm(m.T + M(120))}" in t and "2 partenaires compatibles" in t and pg.get_by_role("button", name="Modifier").count() == 1, t[:500])
+        check(f"[{name}] Mes créneaux : « Dans 30 min », horaire, 3 partenaires compatibles (30 min ensemble au moins), Modifier / Annuler",
+              "Dans 30 min" in t and f"{hm(m.T + M(30))} → {hm(m.T + M(120))}" in t and "3 partenaires compatibles" in t and pg.get_by_role("button", name="Modifier").count() == 1, t[:500])
         sh(pg, "5-mes-creneaux")
         pg.locator("section[aria-label='Mes créneaux']").get_by_role("button", name="Annuler").click(); pg.wait_for_timeout(800)
         check(f"[{name}] annuler un créneau à venir : envoyé", str((m.last("rouler_end_availability") or [{}])[-1].get("p_id", "")).startswith("av-") and "Aucun créneau" in content(pg))

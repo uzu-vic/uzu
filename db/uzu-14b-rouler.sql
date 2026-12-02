@@ -242,7 +242,7 @@ begin
         'state', case when a.starts_at > now() then 'upcoming' else 'current' end,
         'compatible', case when p.status = 'active' and p.visibility <> 'hidden' and not public.rouler_is_minor(v_uid) then
            (select count(distinct m.item->>'name') from public.rouler_matches(v_uid, p.visibility, g.lat, g.lon, 25, greatest(a.starts_at, now()), a.ends_at,
-              least(interval '1 hour', a.ends_at - greatest(a.starts_at, now()))) m) else 0 end) order by a.starts_at)
+              interval '30 minutes') m) else 0 end) order by a.starts_at)
       from public.rouler_availabilities a join public.geo_communes g on g.insee = a.insee
      where a.user_id = v_uid and a.status = 'active' and a.ends_at > now()), '[]'::jsonb));
 end $$;
@@ -412,12 +412,16 @@ end $$;
 -- -----------------------------------------------------------------------------------------
 -- p : insee (commune de recherche ; par défaut celle de mon créneau en mode slot), radius (5 à 100 km),
 --     when (now | 30 | 60 | 120 | 240 | custom | slot), date et time (si custom, heure locale de la commune),
---     slot (identifiant de mon créneau, si slot), minutes (temps commun minimum : 30 | 60 | 90 | 120),
+--     slot (identifiant de mon créneau, si slot), minutes (durée minimale ensemble : 30 | 60 | 90 | 120, 30 par défaut),
 --     disc, intensity, belt_min, belt_max
+-- Règles : la durée est un MINIMUM de disponibilité commune, pas une durée d'entraînement. Seuls les partenaires dont le temps
+-- commun est >= au minimum sortent ; le temps commun affiché est le chevauchement réel (à partir de maintenant si le créneau
+-- est en cours). « Mon créneau » : un minimum supérieur au temps restant est refusé (l'écran grise ces durées).
+-- Autres moments : le partenaire doit être déjà disponible au moment choisi ; le commun court jusqu'à la fin de son créneau.
 create or replace function public.rouler_search(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := public.uzu_require_auth(); me public.rouler_profiles; o public.geo_communes; s public.rouler_availabilities;
-  v_when text := coalesce(p->>'when', 'now'); v_min int; v_r int; v_w0 timestamptz; v_w1 timestamptz; v_req interval;
+  v_when text := coalesce(p->>'when', 'now'); v_min int; v_r int; v_w0 timestamptz; v_w1 timestamptz; v_wend timestamptz; v_req interval;
   v_now timestamptz := date_trunc('minute', now()); v_insee text := nullif(p->>'insee', '');
   v_disc text := nullif(p->>'disc', ''); v_int text := nullif(p->>'intensity', '');
   bmin int := public.rouler_belt_rank(nullif(p->>'belt_min', '')); bmax int := public.rouler_belt_rank(nullif(p->>'belt_max', '')); v jsonb;
@@ -427,8 +431,8 @@ begin
   if public.rouler_is_minor(v_uid) then return jsonb_build_object('need', 'adult'); end if;
   if me.status = 'paused' then return jsonb_build_object('need', 'paused'); end if;
   if me.visibility = 'hidden' then return jsonb_build_object('need', 'visible'); end if;
-  begin v_min := coalesce((p->>'minutes')::int, 60); exception when others then v_min := null; end;
-  if v_min is null or v_min not in (30, 60, 90, 120) then raise exception 'Temps commun : 30 min, 1 h, 1 h 30 ou 2 h'; end if;
+  begin v_min := coalesce((p->>'minutes')::int, 30); exception when others then v_min := null; end;
+  if v_min is null or v_min not in (30, 60, 90, 120) then raise exception 'Durée minimale ensemble : 30 min, 1 h, 1 h 30 ou 2 h'; end if;
   begin v_r := least(greatest(coalesce((p->>'radius')::int, 25), 5), 100); exception when others then v_r := 25; end;
   if v_when = 'slot' then
     begin select * into s from public.rouler_availabilities where id = (p->>'slot')::uuid and user_id = v_uid and status = 'active' and ends_at > now();
@@ -450,21 +454,27 @@ begin
   elsif v_when = 'slot' then v_w0 := greatest(s.starts_at, now());
   else raise exception 'Moment inconnu';
   end if;
+  v_req := make_interval(mins => v_min);
   if v_when = 'slot' then
-    v_w1 := s.ends_at; v_req := least(make_interval(mins => v_min), v_w1 - v_w0);
+    v_w1 := s.ends_at; v_wend := s.ends_at;
+    if v_req > v_w1 - v_w0 then
+      raise exception 'Durée minimale ensemble plus longue que le temps restant sur ton créneau (% min) : choisis une durée plus courte',
+        floor(extract(epoch from (v_w1 - v_w0)) / 60)::int;
+    end if;
   else
-    v_w1 := v_w0 + make_interval(mins => v_min); v_req := make_interval(mins => v_min);
+    v_w1 := v_w0 + interval '1 day'; v_wend := v_w0 + v_req;   -- commun réel jusqu'à la fin du créneau du partenaire
   end if;
   if (select count(*) from public.rouler_search_log where user_id = v_uid and at > now() - interval '1 hour') >= 30 then
     raise exception 'Trop de recherches en une heure : réessaie un peu plus tard';
   end if;
   insert into public.rouler_search_log (user_id) values (v_uid);
   select coalesce(jsonb_agg(z.item order by z.dist, z.common_min desc), '[]'::jsonb) into v
-    from (select * from public.rouler_matches(v_uid, me.visibility, o.lat, o.lon, v_r, v_w0, v_w1, v_req, v_disc, v_int, bmin, bmax)
+    from (select * from public.rouler_matches(v_uid, me.visibility, o.lat, o.lon, v_r, v_w0, v_w1, v_req, v_disc, v_int, bmin, bmax) m
+           where v_when = 'slot' or (m.item->>'starts_at')::timestamptz <= v_w0
            order by dist, common_min desc limit 50) z;
   return jsonb_build_object('commune', jsonb_build_object('insee', o.insee, 'nom', o.nom, 'dep', o.departement, 'tz', public.rouler_tz(o.insee)),
     'radius', v_r, 'when', v_when, 'minutes', v_min, 'required_minutes', (extract(epoch from v_req) / 60)::int,
-    'window', jsonb_build_object('start', v_w0, 'end', v_w1, 'tz', public.rouler_tz(o.insee)), 'now', now(), 'results', v);
+    'window', jsonb_build_object('start', v_w0, 'end', v_wend, 'tz', public.rouler_tz(o.insee)), 'now', now(), 'results', v);
 end $$;
 
 drop function if exists public.rouler_search(text, int, date, date, text, text, text, text);

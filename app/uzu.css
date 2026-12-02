@@ -874,6 +874,8 @@ button.uzu-jv-bar:hover .uzu-jv-bl { text-decoration: underline; }
 .uzu-rl-slotline { font-size: 14px; font-weight: 700; color: #171717; }
 .uzu-rl-badge-ok { background: #e7f3ea; color: #1f6b35; border-color: #cfe6d5; }
 .uzu-rl-ok { color: #1f6b35; font-weight: 700; }
+.uzu-chips button:disabled { opacity: .38; cursor: not-allowed; text-decoration: line-through; }
+.uzu-rl-warn { color: #8a4b00; font-weight: 600; }
 .uzu-rl-card { gap: 9px; }
 .uzu-rl-name { border: 0; background: none; padding: 0; font: inherit; font-size: 16px; font-weight: 700; color: #171717; cursor: pointer; text-align: left; }
 .uzu-rl-cm { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }

@@ -271,11 +271,16 @@ begin
     pg_temp.rb_names(P4, 'select public.rouler_search(''{"insee":"33063","radius":10,"when":"now","minutes":30}''::jsonb)') = 'Kevin T.,Sam T.'
     and pg_temp.rb_names(P4, 'select public.rouler_search(''{"insee":"33063","radius":10,"when":"30","minutes":30}''::jsonb)') = 'Jo T.,Kevin T.,Lou T.');
   j := pg_temp.rb_j(P4, 'select public.rouler_search(''{"insee":"33063","radius":10,"when":"now","minutes":60}''::jsonb)');
-  v_res := v_res || pg_temp.rb_l('T8', 'résultat : horaire du partenaire, début et fin du temps commun, minutes en commun, fuseau du lieu ; aucun identifiant de compte',
-    (j->'results'->0->>'common_minutes')::int = 60 and j->'results'->0 ? 'common_start' and j->'results'->0 ? 'starts_at' and j->'results'->0->>'tz' = 'Europe/Paris'
-    and (j->>'required_minutes')::int = 60 and j::text not like '%' || K::text || '%', left(j::text, 200));
+  v_res := v_res || pg_temp.rb_l('T8', 'résultat : horaires communs réels (de maintenant à la fin du créneau de Kevin, environ 2 h et non 1 h), fuseau du lieu ; aucun identifiant de compte',
+    (j->'results'->0->>'common_end')::timestamptz = now_m + interval '120 minutes' and (j->'results'->0->>'common_start')::timestamptz = now()
+    and (j->'results'->0->>'common_minutes')::int between 119 and 120 and j->'results'->0 ? 'starts_at' and j->'results'->0->>'tz' = 'Europe/Paris'
+    and (j->>'required_minutes')::int = 60 and (j->'window'->>'end')::timestamptz = now() + interval '1 hour' and j::text not like '%' || K::text || '%', left(j::text, 200));
   e := pg_temp.rb_err(P4, 'select public.rouler_search(''{"insee":"33063","when":"now","minutes":45}''::jsonb)');
-  v_res := v_res || pg_temp.rb_l('T9', 'temps commun hors 30 min / 1 h / 1 h 30 / 2 h : refusé', e ilike '%temps commun%', e);
+  v_res := v_res || pg_temp.rb_l('T9', 'durée minimale ensemble hors 30 min / 1 h / 1 h 30 / 2 h : refusée', e ilike '%durée minimale ensemble%', e);
+  j := pg_temp.rb_j(P4, 'select public.rouler_search(''{"insee":"33063","radius":10,"when":"now"}''::jsonb)');
+  v_res := v_res || pg_temp.rb_l('T9b', 'sans durée précisée : 30 min par défaut ; Sam (exactement 30 min restantes) inclus, égalité comprise',
+    (j->>'minutes')::int = 30 and (j->>'required_minutes')::int = 30
+    and (select string_agg(x->>'name', ',' order by x->>'name') from jsonb_array_elements(j->'results') x) = 'Kevin T.,Sam T.', left(j::text, 200));
 
   -- ---------- Mon créneau en déplacement : Karim (habite Lyon) à Bordeaux, Léa disponible ----------
   insert into public.rouler_profiles (user_id, visibility, home_insee, disciplines, intensities, adult_declared_at, consent_at, safety_ack_at)
@@ -316,6 +321,26 @@ begin
   v_res := v_res || pg_temp.rb_l('T16', 'heure locale : heure inexistante (28 mars 2027, 02:30 à Paris) refusée ; heure doublée (25 oct. 2026, 02:30) = la première',
     pg_temp.rb_err(P1, 'select public.rouler_search(''{"insee":"91286","when":"custom","date":"2027-03-28","time":"02:30"}''::jsonb)') ilike '%changement d''heure%'
     and public.rouler_local_ts('2026-10-25', '02:30', 'Europe/Paris') = '2026-10-25 00:30:00+00'::timestamptz);
+
+  -- ---------- Mon créneau en cours : chevauchement compté à partir de maintenant, durées grisées ----------
+  update public.rouler_availabilities set starts_at = now() - interval '60 minutes', ends_at = now_m + interval '90 minutes' where id = hkb;   -- Karim en cours, 89 min restantes
+  t := pg_temp.rb_names(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 60)));
+  v_res := v_res || pg_temp.rb_l('T17', 'créneau en cours, 1 h : Léa et Lou (≥ 1 h à partir de maintenant) ; Sam exclu (90 min de chevauchement dont 60 déjà passées), Jo exclu (59 min)',
+    t = 'Lea B.,Lou T.', t);
+  t := pg_temp.rb_names(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 30)));
+  v_res := v_res || pg_temp.rb_l('T18', 'même créneau, 30 min : Jo et Sam (30 min à partir de maintenant) reviennent ; Kevin (fini) et Inès (aucun chevauchement) absents',
+    t = 'Jo T.,Lea B.,Lou T.,Sam T.', t);
+  e := pg_temp.rb_err(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 90)));
+  v_res := v_res || pg_temp.rb_l('T19', '« Mon créneau » : 1 h 30 refusée quand il reste 89 min (jamais de plafonnement silencieux)', e ilike '%temps restant%', e);
+  update public.rouler_availabilities set ends_at = now() + interval '60 minutes' where id = hkb;   -- reste exactement 1 h
+  j := pg_temp.rb_j(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 60)));
+  e := pg_temp.rb_err(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 90)));
+  v_res := v_res || pg_temp.rb_l('T20', 'reste exactement 1 h : 1 h acceptée (personne n''a 1 h à partir de maintenant, aucun résultat plafonné), 1 h 30 refusée',
+    (j->>'required_minutes')::int = 60 and jsonb_array_length(j->'results') = 0 and e ilike '%temps restant%', coalesce(e, left(j::text, 200)));
+  update public.rouler_availabilities set ends_at = now() - interval '1 minute' where id = hkb;   -- créneau expiré
+  e := pg_temp.rb_err(KB, format('select public.rouler_search(%L::jsonb)', jsonb_build_object('when', 'slot', 'slot', hkb, 'minutes', 30)));
+  v_res := v_res || pg_temp.rb_l('T21', 'créneau expiré : la recherche « Mon créneau » est refusée et Karim n''apparaît plus chez Léa',
+    e ilike '%terminé%' and pg_temp.rb_names(LB, 'select public.rouler_search(''{"insee":"33063","radius":25,"when":"now","minutes":30}''::jsonb)') not like '%Karim%', e);
 
   -- ---------- Blocage ----------
   perform pg_temp.rb_j(P1, format('select to_jsonb(public.rouler_block(%L::uuid))', h2));
