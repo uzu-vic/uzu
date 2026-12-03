@@ -5,6 +5,8 @@
 # Lancement : à chaque envoi sur la branche feature/app-mobile, ou à la main (onglet Actions, « Run workflow »).
 # Configuration publique (jamais de secret ici) : variables du dépôt (Settings › Secrets and variables › Actions › Variables)
 #   MOBILE_SUPABASE_URL, MOBILE_SUPABASE_ANON_KEY (clé publiable de la base de TEST), MOBILE_SITE_URL.
+# Secret du dépôt (Settings › Secrets and variables › Actions › Secrets), déposé par Ali :
+#   GOOGLE_SERVICES_JSON = contenu du fichier google-services.json (Firebase, projet « UZU App ») ; active les notifications Android.
 name: Application mobile
 
 on:
@@ -19,7 +21,6 @@ env:
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.MOBILE_SUPABASE_URL || 'https://ntypsrdwxrkanahhuixx.supabase.co' }}
   NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.MOBILE_SUPABASE_ANON_KEY || 'sb_publishable_a_renseigner_dans_les_variables' }}
   NEXT_PUBLIC_SITE_URL: ${{ vars.MOBILE_SITE_URL || 'https://uzu-gvf.vercel.app' }}
-  NEXT_PUBLIC_NATIVE_PUSH: ${{ vars.MOBILE_NATIVE_PUSH || '0' }}
 
 jobs:
   android:
@@ -32,6 +33,17 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
+      - name: Configuration Firebase (notifications Android), si le secret est déposé
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            printf '%s' "$GSJ" > mobile/android/app/google-services.json
+            node -e "const j=require('./mobile/android/app/google-services.json'); if(!j.client.some(c=>c.client_info.android_client_info.package_name==='fr.uzu.app')) { console.error('google-services.json : application fr.uzu.app absente'); process.exit(1) }"
+            echo "NEXT_PUBLIC_NATIVE_PUSH=1" >> "$GITHUB_ENV"; echo "Notifications Android : activées"
+          else
+            echo "NEXT_PUBLIC_NATIVE_PUSH=0" >> "$GITHUB_ENV"; echo "Notifications Android : non configurées (secret GOOGLE_SERVICES_JSON absent)"
+          fi
       - name: Version embarquée et synchronisation Capacitor
         run: node scripts/build-mobile.mjs
       - name: APK de test

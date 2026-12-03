@@ -49,7 +49,9 @@ Compilation automatique : Android en 10 minutes environ ; les machines macOS gra
 2. **Identifiant définitif** de l'application (aujourd'hui `fr.uzu.app`) : il ne peut plus changer après le premier envoi.
 3. **Comptes développeur à ton nom** : Apple (99 $ par an), Google Play (25 $ une fois ; test fermé de 12 testeurs
    pendant 14 jours pour un compte personnel). Transfert vers la SASU ensuite.
-4. **Firebase** (gratuit) : projet « UZU », application Android `fr.uzu.app` → `google-services.json` (jamais dans le dépôt).
+4. **Firebase** (gratuit, formule Spark) : projet « UZU App » (`uzu-app-44c1f`) et application Android `fr.uzu.app` créés le 3/12.
+   Ali dépose le contenu de `google-services.json` dans le secret GitHub `GOOGLE_SERVICES_JSON` (jamais dans le dépôt),
+   et la clé du compte de service (Paramètres du projet › Comptes de service) dans le secret `FCM_SERVICE_ACCOUNT` de la fonction `send-push`.
 5. **Clé APNs** (compte Apple) : fichier `.p8`, Key ID, Team ID → secrets de la fonction d'envoi (jamais dans le dépôt).
 
 ## Mise en service (base de test, puis production avec accord)
