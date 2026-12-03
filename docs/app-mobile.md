@@ -38,6 +38,9 @@ NEXT_PUBLIC_SUPABASE_URL=… NEXT_PUBLIC_SUPABASE_ANON_KEY=… NEXT_PUBLIC_SITE_
 
 Capacitor 9 demande Node 24. Ne pas lancer pendant un `next start` (Next réutilise `.next`).
 
+Compilation automatique : Android en 10 minutes environ ; les machines macOS gratuites de GitHub sont parfois saturées
+(la compilation iPhone est alors annulée sans erreur du projet : relancer depuis l'onglet Actions).
+
 ## À faire par Ali (dans l'ordre)
 
 1. **Variables du dépôt GitHub** (Settings › Secrets and variables › Actions › Variables) : `MOBILE_SUPABASE_ANON_KEY`
