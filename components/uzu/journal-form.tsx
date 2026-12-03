@@ -34,14 +34,21 @@ const GMDIRS: [string, string][] = [["placed", "Placé"], ["suffered", "Subi"]]
 const FORMES: [string, string][] = [["ok", "En forme"], ["fatigue", "Fatigué"], ["douleur", "Douleur / blessé"]]
 const RESULTS: [string, string][] = [["or", "Or"], ["argent", "Argent"], ["bronze", "Bronze"], ["aucun", "Sans podium"]]
 
-export function JournalForm({ uid, ctx, onDone, onCancel, edit, prefill }: { uid: string; ctx: UzuContext | null; onDone: (msg: string, savedId?: string) => void; onCancel: () => void; edit?: { kind: "s" | "c"; id: string } | null; prefill?: { date: string; note: string; type: string } | null }) {
+export function JournalForm({ uid, ctx, onDone, onCancel, edit, prefill }: { uid: string; ctx: UzuContext | null; onDone: (msg: string, savedId?: string) => void; onCancel: () => void; edit?: { kind: "s" | "c"; id: string } | null; prefill?: { date: string; note: string; type: string; dur?: number } | null }) {
   const C = useMemo(() => newCore(), [])
   const today = C.ymd(C.TODAY) as string
   const [mode, setMode] = useState<"session" | "comp">("session")
-  const [f, setF] = useState<Any>(() => { const b = C.blankForm(); if (prefill?.type === "Gi" || prefill?.type === "No-gi") b.type = prefill.type; return b })
+  const [f, setF] = useState<Any>(() => { const b = C.blankForm(); if (prefill?.type === "Gi" || prefill?.type === "No-gi") b.type = prefill.type
+    // Roulage terminé (« Ajouter à mon carnet ») : durée réelle et type « open mat / roulage », sans lien avec un club
+    if (prefill?.dur && prefill.dur >= 15 && prefill.dur <= 300) { b.dur = prefill.dur; b.kind = "open" }
+    return b })
   // Pré-remplissage depuis « Cours du groupe » : date et rappel du thème, l'adhérent complète et enregistre lui-même
   const [date, setDate] = useState(prefill && /^\d{4}-\d{2}-\d{2}$/.test(prefill.date) && prefill.date <= today ? prefill.date : today)
   const [note, setNote] = useState(prefill?.note || "")
+  // Durée d'un roulage terminé (ex. 75 min) ajoutée aux choix habituels si elle n'y figure pas
+  const durOpts = useMemo<[number, string][]>(() => { const d = prefill?.dur
+    if (!d || d < 15 || d > 300 || DURS.some(x => x[0] === d)) return DURS
+    return [...DURS, [d, d < 60 ? `${d} min` : `${Math.floor(d / 60)} h${d % 60 ? " " + String(d % 60).padStart(2, "0") : ""}`] as [number, string]].sort((a, b) => a[0] - b[0]) }, [prefill?.dur])
   const [exos, setExos] = useState("")
   const [cuName, setCuName] = useState("")
   const [cuProf, setCuProf] = useState("flexible")
@@ -158,7 +165,7 @@ export function JournalForm({ uid, ctx, onDone, onCancel, edit, prefill }: { uid
             <Field label="Date"><input className="uzu-input" type="date" value={date} max={today} onChange={e => setDate(e.target.value)} /></Field>
             {!prepa && <Field label="Tenue"><Seg label="Tenue" value={f.type} options={[["Gi", "Gi"], ["No-gi", "No-gi"]]} onChange={v => up({ type: v })} /></Field>}
           </div>
-          <Field label="Durée"><Seg label="Durée" value={f.dur} options={DURS} onChange={v => up({ dur: v })} /></Field>
+          <Field label="Durée"><Seg label="Durée" value={f.dur} options={durOpts} onChange={v => up({ dur: v })} /></Field>
         </section>
 
         {!prepa && <section className="panel uzu-fs">

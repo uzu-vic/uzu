@@ -14,6 +14,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   colorScheme: "light",
   themeColor: "#f5f2ed",
+  // Marges de sécurité iOS et Android (encoche, zone du geste d'accueil) : sans « cover », env(safe-area-inset-*) vaut 0
+  viewportFit: "cover",
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

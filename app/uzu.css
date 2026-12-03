@@ -787,3 +787,170 @@ button.uzu-jv-bar:hover .uzu-jv-bl { text-decoration: underline; }
 .uzu-lib-tick { display: flex; flex: none; width: 24px; height: 24px; align-items: center; justify-content: center; border: 2px solid #8a827b; border-radius: 6px; background: #fff; color: #fff; }
 .uzu-lib-consentbtn.is-on .uzu-lib-tick { border-color: #941b2b; background: #941b2b; }
 .uzu-lib-vcard .uzu-lib-vform { margin-top: 4px; }
+
+/* « Où rouler ? » — annuaire privé des clubs (étape 1) */
+.uzu-dir-commune { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid #e3ddd6; border-radius: 12px; background: #fff; color: #171717; font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.uzu-dir-commune small { margin-left: auto; color: #941b2b; font-size: 13px; font-weight: 600; }
+.uzu-dir-commune svg { color: #941b2b; flex: none; }
+.uzu-dir-picker { position: relative; }
+.uzu-dir-sugg { margin: 4px 0 0; padding: 4px; list-style: none; border: 1px solid #e3ddd6; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px #1717170f; }
+.uzu-dir-sugg button { display: flex; width: 100%; min-height: 44px; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: #171717; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.uzu-dir-sugg button:hover, .uzu-dir-sugg button:focus-visible { background: #f4f0ec; outline: 0; }
+.uzu-dir-sugg small { color: #5c5650; font-size: 12px; }
+.uzu-dir-list { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+@media (min-width: 900px) { .uzu-dir-list { grid-template-columns: 1fr 1fr; } }
+.uzu-dir-card { display: flex; width: 100%; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid #e9e4dd; border-radius: 14px; background: #fff; color: #171717; font: inherit; text-align: left; cursor: pointer; }
+.uzu-dir-card:hover { border-color: #d9b9be; }
+.uzu-dir-card:focus-visible { outline: 3px solid #941b2b; outline-offset: 2px; }
+.uzu-dir-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: 16px; }
+.uzu-dir-meta { color: #5c5650; font-size: 13px; }
+.uzu-dir-sess { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 14px; }
+.uzu-dir-sess small { color: #5c5650; font-size: 12px; }
+.uzu-dir-badge { display: inline-flex; flex: none; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 999px; background: #941b2b; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+.uzu-dir-badge--ref { background: #f1ece6; color: #4a443f; }
+.uzu-dir-badge--plain { background: #fff; border: 1px solid #e3ddd6; color: #292522; }
+.uzu-chips--static { display: flex; flex-wrap: wrap; gap: 6px; }
+.uzu-dir-sheet { display: grid; gap: 14px; }
+.uzu-dir-title { margin: 0; font-size: 26px; line-height: 1.15; }
+.uzu-dir-days, .uzu-dir-cond { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.uzu-dir-days li { display: grid; grid-template-columns: 90px 1fr; gap: 2px 10px; }
+.uzu-dir-days li span { grid-column: 2; }
+.uzu-dir-cond b { display: block; color: #5c5650; font-size: 12px; font-weight: 600; }
+.uzu-dir-slots { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.uzu-dir-slot-opts { display: grid; gap: 8px; margin: 8px 0 4px 34px; }
+@media (max-width: 520px) { .uzu-dir-slot-opts { margin-left: 0; } .uzu-dir-days li { grid-template-columns: 1fr; } .uzu-dir-days li span { grid-column: 1; } }
+.text-link.uzu-dir-link { display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* « Où rouler ? » — espace référent UZU */
+.uzu-dir-admin { display: grid; gap: 14px; }
+.uzu-dir-admin-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.uzu-dir-card--static { cursor: default; }
+.uzu-dir-card--static:hover { border-color: #e9e4dd; }
+.uzu-dir-badge--warn { background: #fbecee; color: #7a1623; border: 1px solid #e7c9ce; }
+.uzu-dir-sess-edit { display: grid; gap: 8px; padding: 12px; border: 1px solid #e9e4dd; border-radius: 12px; background: #fbf9f6; }
+.uzu-dir-log { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.uzu-dir-log li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid #e9e4dd; border-radius: 12px; background: #fff; }
+
+/* « Où rouler ? » étape 2 — partenaires de roulage */
+.uzu-rl-box { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: #f7f4f0; }
+.uzu-rl-box--never { background: #fbecee; }
+.uzu-rl-box b { font-size: 14px; }
+.uzu-rl-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.uzu-rl-dates label { display: grid; gap: 4px; font-size: 13px; color: #5c5650; }
+.uzu-rl-dates .uzu-input { min-height: 44px; }
+.uzu-rl-years { max-width: 120px; }
+.uzu-rl-preview { display: grid; gap: 3px; padding: 12px 14px; border: 1px dashed #d9b9be; border-radius: 14px; background: #fff; }
+.uzu-rl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.uzu-rl-menu { margin: 4px 0 10px; }
+.uzu-rl-danger { color: #7a1623; }
+.uzu-rl-belt { display: inline-flex; flex: none; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid #d6d0c8; font-size: 11px; font-weight: 700; background: #fff; color: #292522; }
+.uzu-rl-belt--bleue { background: #1f4fa3; border-color: #1f4fa3; color: #fff; }
+.uzu-rl-belt--violette { background: #5b2d8c; border-color: #5b2d8c; color: #fff; }
+.uzu-rl-belt--marron { background: #6b3f1d; border-color: #6b3f1d; color: #fff; }
+.uzu-rl-belt--noire { background: #171717; border-color: #171717; color: #fff; }
+.uzu-dir-card .uzu-dir-meta svg { vertical-align: -1px; }
+
+/* « Où rouler ? » révision court terme : créneaux, raccourcis, temps en commun */
+.uzu-rl-when { display: grid; gap: 8px; }
+.uzu-rl-now, .uzu-rl-mine { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 0 14px; border-radius: 12px; border: 1.5px solid #171717; background: #fff; color: #171717; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; text-align: left; }
+.uzu-rl-now i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #1f8a3c; margin-right: 9px; box-shadow: 0 0 0 4px rgba(31, 138, 60, .15); }
+.uzu-rl-now small, .uzu-rl-mine small { font-size: 12px; font-weight: 500; color: #6e6761; }
+.uzu-rl-now.on { background: #171717; color: #fff; }
+.uzu-rl-now.on small { color: #d9d2ca; }
+.uzu-rl-mine { border-color: #e5dfd8; }
+.uzu-rl-mine.on { background: #941b2b; border-color: #941b2b; color: #fff; }
+.uzu-rl-mine.on small { color: #f3dfe2; }
+.uzu-rl-quick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.uzu-rl-quick button { min-height: 48px; border: 1px solid #e5dfd8; border-radius: 10px; background: #fff; color: #292522; font: inherit; font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; cursor: pointer; }
+.uzu-rl-quick button small { font-size: 11px; font-weight: 500; color: #6e6761; }
+.uzu-rl-quick button.on { background: #941b2b; border-color: #941b2b; color: #fff; }
+.uzu-rl-quick button.on small { color: #f3dfe2; }
+.uzu-rl-sum { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: #e7f3ea; border: 1px solid #cfe6d5; }
+.uzu-rl-sum b { color: #1f6b35; font-size: 15px; }
+.uzu-rl-sum span { color: #1f6b35; font-size: 12px; }
+.uzu-rl-ban { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: #171717; color: #fff; margin-bottom: 10px; }
+.uzu-rl-ban > b { font-size: 14px; }
+.uzu-rl-ban > span { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: #cfc6c0; }
+.uzu-rl-ban > span b { color: #fff; text-align: right; }
+.uzu-rl-slotline { font-size: 14px; font-weight: 700; color: #171717; }
+.uzu-rl-badge-ok { background: #e7f3ea; color: #1f6b35; border-color: #cfe6d5; }
+.uzu-rl-ok { color: #1f6b35; font-weight: 700; }
+.uzu-chips button:disabled { opacity: .38; cursor: not-allowed; text-decoration: line-through; }
+.uzu-rl-warn { color: #8a4b00; font-weight: 600; }
+.uzu-rl-card { gap: 9px; }
+.uzu-rl-name { border: 0; background: none; padding: 0; font: inherit; font-size: 16px; font-weight: 700; color: #171717; cursor: pointer; text-align: left; }
+.uzu-rl-cm { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.uzu-rl-cm > span { display: flex; flex-direction: column; gap: 2px; }
+.uzu-rl-cm small { font-size: 11px; color: #6e6761; }
+.uzu-rl-cm b { font-size: 14px; }
+.uzu-rl-common { text-align: right; align-items: flex-end; }
+.uzu-rl-common b { font-size: 22px; font-weight: 800; color: #1f6b35; letter-spacing: -.02em; }
+.uzu-rl-common small { color: #1f6b35; font-weight: 700; }
+.uzu-rl-frise { display: grid; grid-template-columns: 52px 1fr; gap: 4px 8px; align-items: center; font-size: 10px; color: #6e6761; }
+.uzu-rl-tr { position: relative; height: 12px; border-radius: 4px; background: #f4f1ec; }
+.uzu-rl-tr i { position: absolute; top: 0; height: 12px; border-radius: 4px; }
+.uzu-rl-tr i.me { background: #171717; }
+.uzu-rl-tr i.him { background: #6b3fa0; }
+.uzu-rl-tr i.co { background: #1f8a3c; }
+.uzu-rl-ax { display: flex; justify-content: space-between; font-size: 9px; color: #8a827b; }
+.uzu-rl-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.uzu-rl-tags > span { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #f4f1ec; color: #3b3531; }
+.uzu-rl-homeq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.uzu-rl-homeq button { min-height: 52px; border: 1px solid #e5dfd8; border-radius: 12px; background: #fff; color: #292522; font: inherit; font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; cursor: pointer; }
+.uzu-rl-homeq button:first-child { background: #941b2b; border-color: #941b2b; color: #fff; }
+.uzu-rl-homeq button small { font-size: 11px; font-weight: 500; color: #6e6761; }
+.uzu-rl-homeq button:first-child small { color: #f3dfe2; }
+.uzu-rl-remind { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid #cfe6d5; background: #f3faf5; font-size: 13px; }
+.uzu-rl-remind b { font-size: 14px; }
+
+/* « Où rouler ? » étape 3 : propositions de roulage */
+.uzu-rl-recap { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: #f7f4f0; border: 1px solid #e9e4dd; }
+.uzu-rl-recap b { font-size: 15px; color: #171717; }
+.uzu-rl-recap span { font-size: 13px; color: #4a4540; }
+.uzu-rl-places { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.uzu-rl-places button { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid #e9e4dd; border-radius: 12px; background: #fff; text-align: left; font: inherit; color: #171717; cursor: pointer; }
+.uzu-rl-places button.on { border-color: #171717; box-shadow: 0 0 0 1px #171717 inset; background: #faf8f5; }
+.uzu-rl-places button span { font-size: 12px; color: #6b645d; }
+.uzu-rl-src { justify-self: start; font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #e7f3ea; color: #1f6b35; }
+.uzu-rl-src--ext { background: #f1ede8; color: #5c554e; }
+.uzu-rl-findrow { display: flex; gap: 8px; align-items: center; }
+.uzu-rl-findrow .uzu-input { flex: 1; min-width: 0; }
+.uzu-rl-place { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #e9e4dd; border-radius: 14px; background: #fff; }
+.uzu-rl-place b { display: inline-flex; gap: 6px; align-items: center; }
+.uzu-rl-fail { border: 1px solid #f0c7cc; background: #fdf3f4; }
+.uzu-rl-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.uzu-rl-checks li { display: flex; gap: 6px; align-items: center; }
+.uzu-rl-checks li.ok { color: #1f6b35; }
+.uzu-rl-checks li.ko { color: #b3261e; font-weight: 700; }
+.uzu-rl-rollcard.is-todo { border-color: #171717; box-shadow: 0 0 0 1px #171717 inset; }
+.uzu-rl-badge-off { background: #f1ede8; color: #6b645d; border-color: #e3ddd6; }
+
+/* Étape 3 — révision mobile : hiérarchie, actions principales, couleurs d'état */
+.uzu-rl-title { margin: 0; font-size: 22px; line-height: 1.15; }
+.uzu-rl-form { gap: 14px; }
+.uzu-rl-barsum { display: flex; flex-direction: column; gap: 1px; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: #fff; border: 1px solid #e9e4dd; }
+.uzu-rl-barsum b { font-size: 14px; color: #171717; }
+.uzu-rl-barsum span { font-size: 12px; color: #5c554e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uzu-rl-badge-done { background: #171717; color: #fff; }
+.uzu-rl-todo { color: #171717; font-weight: 700; }
+.uzu-rl-group { display: grid; gap: 8px; }
+.uzu-rl-gtitle { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: #4a4540; }
+.uzu-rl-gtitle span { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #f1ece6; text-align: center; font-size: 11px; }
+.uzu-rl-danger-btn { color: #941b2b; border-color: #e7c9ce; }
+@media (max-width: 680px) {
+  /* Le contenu n'est jamais masqué par la barre du bas, y compris au-dessus de la zone du geste d'accueil (iPhone) */
+  .workspace { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .mobile-space-bar { padding-top: env(safe-area-inset-top); height: calc(58px + env(safe-area-inset-top)); }
+  .uzu-rl-title { font-size: 20px; }
+}
+/* Étape 3 — espacements resserrés, barre d'envoi sur fond du panneau */
+.uzu-rl-back { align-self: flex-start; margin: 0 0 6px; padding: 0; min-height: 40px; font-size: 14px; border: 0; background: transparent; color: #941b2b; font-weight: 700; display: inline-flex; gap: 6px; align-items: center; }
+.panel .uzu-submit-bar { background: linear-gradient(to top, #fff 78%, rgb(255 255 255 / 0)); margin: 0 -2px; padding: 10px 2px 12px; }
+.uzu-rl-place { gap: 2px; }
+.uzu-rl-place .uzu-text, .uzu-rl-place .uzu-dir-meta { margin: 0; }
+.uzu-rl-place .uzu-actions { margin-top: 8px; }
+.uzu-rl-sheet { gap: 10px; }
+.uzu-rl-sheet .uzu-text, .uzu-rl-form .uzu-text, .uzu-rl-list .uzu-text { margin: 0; }
+.uzu-rl-sheet .uzu-grid-gap, .uzu-rl-form.uzu-grid-gap, .uzu-rl-list.uzu-grid-gap { margin-top: 0; }
+.uzu-rl-phonerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.uzu-rl-safety { display: flex; gap: 6px; align-items: flex-start; }
+.uzu-rl-safety svg { flex: none; margin-top: 2px; }

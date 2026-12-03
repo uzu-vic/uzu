@@ -11,6 +11,7 @@ export const NKINDS: Record<string, { i: string; n: string }> = {
   grade: { i: "🥋", n: "Validations de ton prof (ceinture, ★★★)" }, coach: { i: "📋", n: "Demandes de ceinture et résumé du lundi" }, equipe: { i: "👊", n: "Tes coéquipiers (★★, checks)" },
   news: { i: "📣", n: "Messages du club" }, saisie: { i: "✍️", n: "Rappel de saisie après le cours" }, reviser: { i: "🔁", n: "Techniques à réviser (le lundi)" },
   relance: { i: "⏰", n: "Relance après 14 jours sans séance" }, test: { i: "✅", n: "" },
+  roulage: { i: "🤝", n: "Roulages : propositions, confirmations, rappels" },
 }
 export function kindsFor(ctx: UzuContext | null): string[] {
   const r = legacyRole(ctx)
