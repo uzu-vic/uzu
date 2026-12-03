@@ -71,7 +71,9 @@ c(ordre, controle, valeur, ok) as (
   union all select 16, 'Profils de roulage, propositions, roulages (information)',
          (select count(*) from public.rouler_profiles)::text || ' / ' || (select count(*) from public.rouler_proposals)::text || ' / ' || (select count(*) from public.rouler_bookings)::text, true
   union all select 17, 'Mémo de retour arrière vide (aucune désactivation en cours)',
-         coalesce((select count(*)::text from public.rouler_rollback_grants), 'absent'),
-         to_regclass('public.rouler_rollback_grants') is null or not exists (select 1 from public.rouler_rollback_grants)
+         case when to_regclass('public.rouler_rollback_grants') is null then 'absent (aucune désactivation faite)'
+              else (xpath('/row/n/text()', query_to_xml('select count(*) as n from public.rouler_rollback_grants', false, true, '')))[1]::text end,
+         to_regclass('public.rouler_rollback_grants') is null
+           or (xpath('/row/n/text()', query_to_xml('select count(*) as n from public.rouler_rollback_grants', false, true, '')))[1]::text = '0'
 )
 select ordre, controle, valeur, ok from c order by ordre;
