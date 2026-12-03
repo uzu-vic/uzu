@@ -79,6 +79,11 @@ ok("fournisseurs indisponibles : réponse vide et claire (annuaire UZU et « à 
 
 // ---------- Refus ----------
 ok("autre site refusé", (await searchPlaces(req({ insee: "33063" }, { origin: "https://pirate.example" }), env, fakeFetch())).status === 403)
+_reset()
+ok("application iPhone (capacitor://localhost) acceptée", (await searchPlaces(req({ insee: "33063", q: "dojo" }, { origin: "capacitor://localhost" }), env, fakeFetch())).status === 200)
+_reset()
+ok("application Android (https://localhost) acceptée", (await searchPlaces(req({ insee: "33063", q: "dojo" }, { origin: "https://localhost" }), env, fakeFetch())).status === 200)
+ok("faux « localhost » d'un autre schéma refusé", (await searchPlaces(req({ insee: "33063" }, { origin: "http://localhost" }), env, fakeFetch())).status === 403)
 ok("sans connexion refusé", (await searchPlaces(req({ insee: "33063" }, { authorization: "" }), env, fakeFetch())).status === 401)
 ok("jeton refusé par la base → refusé", (await searchPlaces(req({ insee: "33063" }), env, fakeFetch({ badToken: true }))).status === 401)
 ok("commune invalide ou inconnue refusée", (await searchPlaces(req({ insee: "x" }), env, fakeFetch())).status === 400

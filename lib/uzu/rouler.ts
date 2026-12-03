@@ -2,6 +2,7 @@
 // « Où rouler ? » étapes 2 et 3 — partenaires et propositions de roulage (scripts uzu-14b et uzu-14c). Tout passe par
 // des fonctions serveur : visibilité, majorité, blocage, quotas, versions et revérification sont contrôlés côté serveur.
 import { uzu } from "./client"
+import { apiUrl } from "./native"
 import type { DirDisc } from "./directory"
 
 export type Intensity = "technique" | "modere" | "intense"
@@ -139,7 +140,7 @@ export async function searchExtPlaces(insee: string, q: string): Promise<R<{ pla
     const { data } = await uzu().auth.getSession()
     const token = data.session?.access_token
     if (!token) return { ok: false, msg: "Connexion requise" }
-    const r = await fetch("/api/places/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ insee, q: q.trim().slice(0, 60) }), cache: "no-store" })
+    const r = await fetch(apiUrl("/api/places/search"), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ insee, q: q.trim().slice(0, 60) }), cache: "no-store" })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) return { ok: false, msg: (j as { error?: string }).error || "Recherche d'établissements indisponible" }
     return { ok: true, data: { places: Array.isArray(j.places) ? j.places : [], sources: j.sources || { data_es: false, osm: false }, attribution: String(j.attribution || "") } }

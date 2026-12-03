@@ -5,7 +5,7 @@ import { Bell, X } from "lucide-react"
 import type { UzuContext } from "@/lib/uzu/context"
 import { roulerNotifGet, roulerNotifSet } from "@/lib/uzu/rouler"
 import {
-  NKINDS, currentPush, disablePush, enablePush, getPrefs, kindsFor, listNotifs, listenNotifs, markAllRead, pushSupport, setPrefs, testPush,
+  NKINDS, currentPush, disablePush, enablePush, getPrefs, kindsFor, listNotifs, listenNotifs, markAllRead, pushSupport, setPrefs, testPush, type PushSub,
   type Notif, type PushState,
 } from "@/lib/uzu/notifications"
 
@@ -49,7 +49,7 @@ export function BellButton({ unread, onClick }: { unread: number; onClick: () =>
 
 export function NotifCenter({ uid, ctx, list, ready, onClose, onOpen, onToast }: { uid: string; ctx: UzuContext | null; list: Notif[]; ready: string; onClose: () => void; onOpen: (url: string) => void; onToast: (m: string) => void }) {
   const [prefs, setP] = useState<Record<string, boolean>>({})
-  const [push, setPush] = useState<{ state: PushState; sub: PushSubscription | null }>({ state: "unsupported", sub: null })
+  const [push, setPush] = useState<{ state: PushState; sub: PushSub | null }>({ state: "unsupported", sub: null })
   const [busy, setBusy] = useState(false)
   // « Roulages » (Où rouler ?) : réglage propre, proposé seulement aux personnes qui ont un profil de roulage
   const [roll, setRoll] = useState<{ available: boolean; on: boolean } | null>(null)

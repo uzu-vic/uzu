@@ -3,6 +3,7 @@
 // que l'ancienne application. Aucune autorisation n'est accordée ici : le code club, l'invitation
 // et l'adresse e-mail sont vérifiés par le serveur.
 import { uzu } from "./client"
+import { siteUrl } from "./native"
 
 export const INVALID = "Code club invalide. Demande le code à ton prof sur le tatami."
 export const PENDING = "uzu-pending-club"
@@ -40,7 +41,7 @@ export async function inviteCodeAvailable(code: string): Promise<boolean | null>
   return error ? null : data !== false
 }
 export async function resetPassword(email: string): Promise<string> {
-  const { error } = await uzu().auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/" })
+  const { error } = await uzu().auth.resetPasswordForEmail(email, { redirectTo: siteUrl("/") })
   return error ? frAuth(error) : ""
 }
 export async function setNewPassword(pw: string): Promise<string> {

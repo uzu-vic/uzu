@@ -1,5 +1,15 @@
+// Version embarquée de l'application iPhone / Android (scripts/build-mobile.mjs) : pages exportées en fichiers
+// statiques, sans routes serveur (elles restent sur le site et sont appelées à son adresse publique).
+const MOBILE = process.env.UZU_MOBILE === "1"
+
 /** @type {import('next').NextConfig} */
-const nextConfig = {
+const nextConfig = MOBILE ? {
+  output: "export",
+  trailingSlash: true,
+  distDir: ".next-mobile",
+  typescript: { ignoreBuildErrors: false },
+  images: { unoptimized: true },
+} : {
   // Les erreurs TypeScript bloquent la mise en ligne (audit, incompatibilité n° 6).
   typescript: { ignoreBuildErrors: false },
   images: { unoptimized: true },

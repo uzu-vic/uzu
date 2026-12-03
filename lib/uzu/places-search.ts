@@ -123,6 +123,7 @@ function allow(uid: string, now: number): boolean {
 }
 export function sameOrigin(req: Request): boolean {
   const o = req.headers.get("origin"); if (!o) return false
+  if (o === "capacitor://localhost" || o === "https://localhost") return true  // application iPhone / Android : mêmes origines que APP_ORIGINS (app-cors.ts)
   try { const u = new URL(req.url), h = req.headers.get("x-forwarded-host") || req.headers.get("host") || u.host; return new URL(o).host === h } catch { return false }
 }
 function jwtSub(token: string): string {

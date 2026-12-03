@@ -6,3 +6,13 @@ next-env.d.ts
 # Copie générée de l'ancienne application (config injectée au build)
 public/legacy/*
 !public/legacy/sw.js
+# Application iPhone / Android : sorties de construction
+/out/
+/.next-mobile/
+/.mobile-api-aside/
+/mobile/www/
+/mobile/android/app/google-services.json
+/mobile/ios/App/App/GoogleService-Info.plist
+*.p8
+*.keystore
+*.jks

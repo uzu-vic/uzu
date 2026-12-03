@@ -1,0 +1,61 @@
+# Application iPhone / Android d'UZU : compilation automatique (gratuite pour un dépôt public).
+#  • Android : APK de test installable sur un téléphone Android (artefact « uzu-android-test »).
+#  • iPhone : compilation pour le simulateur, sans signature (vérifie que le projet compile ; aucune installation possible
+#    sans compte Apple Developer).
+# Lancement : à chaque envoi sur la branche feature/app-mobile, ou à la main (onglet Actions, « Run workflow »).
+# Configuration publique (jamais de secret ici) : variables du dépôt (Settings › Secrets and variables › Actions › Variables)
+#   MOBILE_SUPABASE_URL, MOBILE_SUPABASE_ANON_KEY (clé publiable de la base de TEST), MOBILE_SITE_URL.
+name: Application mobile
+
+on:
+  push:
+    branches: [feature/app-mobile]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEXT_PUBLIC_SUPABASE_URL: ${{ vars.MOBILE_SUPABASE_URL || 'https://ntypsrdwxrkanahhuixx.supabase.co' }}
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.MOBILE_SUPABASE_ANON_KEY || 'sb_publishable_a_renseigner_dans_les_variables' }}
+  NEXT_PUBLIC_SITE_URL: ${{ vars.MOBILE_SITE_URL || 'https://uzu-gvf.vercel.app' }}
+  NEXT_PUBLIC_NATIVE_PUSH: ${{ vars.MOBILE_NATIVE_PUSH || '0' }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Version embarquée et synchronisation Capacitor
+        run: node scripts/build-mobile.mjs
+      - name: APK de test
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uzu-android-test
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Version embarquée et synchronisation Capacitor
+        run: node scripts/build-mobile.mjs
+      - name: Compilation simulateur (sans signature)
+        run: |
+          xcodebuild -project mobile/ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          test -d build/Build/Products/Debug-iphonesimulator/App.app

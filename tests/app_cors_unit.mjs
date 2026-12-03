@@ -1,0 +1,16 @@
+// Application iPhone / Android : origines acceptées par les routes /api (node tests/app_cors_unit.mjs)
+import { APP_ORIGINS, isAppOrigin, withAppCors, appPreflight } from "../lib/uzu/app-cors.ts"
+const R = []; const ok = (l, c) => { R.push(!!c); console.log((c ? "✔ " : "✖ ") + l) }
+const rq = (origin, method = "POST") => new Request("https://uzu.example/api/places/search", { method, headers: origin ? { origin } : {} })
+ok("deux origines d'application exactement", APP_ORIGINS.length === 2 && isAppOrigin("capacitor://localhost") && isAppOrigin("https://localhost"))
+ok("autres origines refusées", !isAppOrigin("http://localhost") && !isAppOrigin("https://localhost.evil.com") && !isAppOrigin("https://pirate.example") && !isAppOrigin(null) && !isAppOrigin(""))
+const base = new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })
+const a = withAppCors(rq("capacitor://localhost"), base)
+ok("réponse à l'application : autorisation CORS limitée à son origine", a.headers.get("access-control-allow-origin") === "capacitor://localhost" && /Origin/.test(a.headers.get("vary") || ""))
+const w = withAppCors(rq("https://uzu.example"), new Response("{}", { status: 200 }))
+ok("réponse au site : aucune autorisation CORS ajoutée", w.headers.get("access-control-allow-origin") === null)
+const p = appPreflight(rq("https://localhost", "OPTIONS"))
+ok("vérification préalable de l'application acceptée (POST, en-têtes Authorization et Content-Type)", p.status === 204 && /POST/.test(p.headers.get("access-control-allow-methods")) && /Authorization/.test(p.headers.get("access-control-allow-headers")))
+ok("vérification préalable d'un autre site refusée", appPreflight(rq("https://pirate.example", "OPTIONS")).status === 403)
+ok("statut conservé (erreur 401 reste 401)", withAppCors(rq("https://localhost"), new Response("{}", { status: 401 })).status === 401)
+console.log(`\n${R.filter(Boolean).length}/${R.length} contrôles réussis`); process.exit(R.every(Boolean) ? 0 : 1)

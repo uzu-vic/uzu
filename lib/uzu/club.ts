@@ -5,6 +5,7 @@
 // chacun ne reçoit que ce que ses droits autorisent. Les contrôles faits ici servent seulement à
 // adapter l'affichage.
 import { uzu } from "./client"
+import { siteUrl } from "./native"
 import type { UzuContext } from "./context"
 import { can, scopeOf } from "./permissions"
 import { normSched, slotOpenOn, type Slot } from "./training"
@@ -259,7 +260,7 @@ export const setCourseMeta = (course: string, section: string | null, discipline
 export const updateAcademy = (patch: Record<string, unknown>) => call<Any>("update_academy", { p_patch: patch })
 export const updateInviteCode = (code: string) => call<string>("update_invite_code", { new_code: code })
 export const leaveAcademy = () => call("leave_academy", {})
-export const inviteUrl = (token: string) => window.location.origin + "/?invite=" + encodeURIComponent(token)
+export const inviteUrl = (token: string) => siteUrl("/?invite=" + encodeURIComponent(token))
 
 // ---------- Bilan d'activité (subventions) : même calcul que l'ancienne application ----------
 export const seasonYear = (d: Date) => (d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1)

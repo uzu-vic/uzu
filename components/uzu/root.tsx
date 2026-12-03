@@ -2,6 +2,7 @@
 import { UzuMark } from "@/components/uzu/mark"
 import { ErrorBoundary } from "@/components/uzu/error-boundary"
 import { installErrorReporting } from "@/lib/uzu/errors"
+import { startNative } from "@/lib/uzu/native"
 // Point d'entrée de l'application UZU : connexion, espaces Athlète et Club, navigation.
 // Chaque écran est protégé par un filet d'erreur (page de secours + signalement automatique).
 import { useCallback, useEffect, useState } from "react"
@@ -72,7 +73,7 @@ function initials(name: string) {
 }
 
 export function UzuRoot() {
-  useEffect(() => { installErrorReporting() }, [])
+  useEffect(() => { installErrorReporting(); startNative().catch(() => {}) }, [])
   const [ready, setReady] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [ctx, setCtx] = useState<UzuContext | null>(null)
@@ -212,8 +213,11 @@ function Shell({ session, ctx, ctxError, onReload, onCtx, flash, onFlashClose }:
     if (!ctx) return
     try { const g = new URLSearchParams(window.location.search).get("go"); if (g) { window.history.replaceState(null, "", window.location.pathname); openGo(g) } } catch { /* rien */ }
     const onMsg = (e: MessageEvent) => { if (e.data && e.data.type === "uzu-go") openGo(String(e.data.go || "")) }
+    // Application iPhone / Android : notification native touchée ou lien ouvert dans l'application
+    const onNativeGo = (e: Event) => openGo(String((e as CustomEvent).detail || ""))
     if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", onMsg)
-    return () => { if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("message", onMsg) }
+    window.addEventListener("uzu-go", onNativeGo)
+    return () => { if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("message", onMsg); window.removeEventListener("uzu-go", onNativeGo) }
   }, [!!ctx, openGo]) // eslint-disable-line react-hooks/exhaustive-deps
   // Ouverture d'une fiche de la bibliothèque depuis un autre écran (ex. détail d'une séance)
   useEffect(() => {

@@ -5,6 +5,7 @@ import { uzu } from "./client"
 import { VAPID_PUBLIC_KEY } from "./env"
 import type { UzuContext } from "./context"
 import { legacyRole } from "./training"
+import { NATIVE_PUSH, disableNativePush, enableNativePush, isNative, nativePushState } from "./native"
 
 export type Notif = { id: number | string; kind: string; title: string; body: string | null; url: string | null; created_at: string; read_at: string | null }
 export const NKINDS: Record<string, { i: string; n: string }> = {
@@ -32,7 +33,16 @@ export async function setPrefs(p: Record<string, boolean>): Promise<Record<strin
 
 // ---------- Notifications sur le téléphone (push) ----------
 export type PushState = "ok" | "ios-install" | "unsupported" | "nokey" | "denied"
+/** Abonnement de ce téléphone : web (service worker) ou application (jeton natif APNs / FCM). */
+export type PushSub = PushSubscription | { native: true; token: string }
+let nativeToken = ""
+async function saveNative(token: string, plat: "ios" | "android") {
+  nativeToken = token
+  const { error } = await uzu().rpc("push_device_save", { p_token: token, p_platform: plat })
+  if (error) throw new Error(error.message)
+}
 export function pushSupport(): PushState {
+  if (isNative()) return NATIVE_PUSH ? "ok" : "nokey"
   const ua = navigator.userAgent || "", ios = /iPhone|iPad|iPod/i.test(ua)
   const standalone = (navigator as unknown as { standalone?: boolean }).standalone === true || (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches)
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return ios && !standalone ? "ios-install" : "unsupported"
@@ -49,11 +59,23 @@ async function savePush(uid: string, sub: PushSubscription) {
   if (error) throw new Error(error.message)
 }
 /** Abonnement actuel de ce téléphone (re-déclaré au serveur à chaque ouverture, comme l'ancienne application). */
-export async function currentPush(uid: string): Promise<PushSubscription | null> {
+export async function currentPush(uid: string): Promise<PushSub | null> {
+  if (isNative()) {
+    if (!NATIVE_PUSH) return null
+    // Application : si l'autorisation est déjà donnée, le jeton est re-déclaré à chaque ouverture
+    if (await nativePushState() !== "ok") return null
+    await enableNativePush(saveNative, false)
+    return { native: true, token: nativeToken }
+  }
   if (pushSupport() !== "ok" || Notification.permission !== "granted") return null
   try { const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg ? await reg.pushManager.getSubscription() : null; if (sub) savePush(uid, sub).catch(() => {}); return sub } catch { return null }
 }
 export async function enablePush(uid: string): Promise<{ ok: true } | { ok: false; msg: string }> {
+  if (isNative()) {
+    const r = await enableNativePush(saveNative)
+    if (r.ok) window.setTimeout(() => { uzu().rpc("uzu_notify_test").then(() => {}, () => {}) }, 1500)
+    return r
+  }
   if (pushSupport() !== "ok") return { ok: false, msg: "Notifications indisponibles sur ce téléphone" }
   const perm = await Notification.requestPermission()
   if (perm !== "granted") return { ok: false, msg: "Notifications refusées sur ce téléphone" }
@@ -66,8 +88,13 @@ export async function enablePush(uid: string): Promise<{ ok: true } | { ok: fals
     return { ok: true }
   } catch (e) { return { ok: false, msg: "Activation impossible : " + String((e as Error)?.message || e).slice(0, 80) } }
 }
-export async function disablePush(sub: PushSubscription | null): Promise<void> {
+export async function disablePush(sub: PushSub | null): Promise<void> {
   if (!sub) return
+  if ("native" in sub) {
+    try { if (sub.token || nativeToken) await uzu().rpc("push_device_remove", { p_token: sub.token || nativeToken }) } catch { /* rien */ }
+    await disableNativePush(); nativeToken = ""
+    return
+  }
   try { await uzu().from("push_subscriptions").delete().eq("endpoint", sub.endpoint) } catch { /* rien */ }
   try { await sub.unsubscribe() } catch { /* rien */ }
 }

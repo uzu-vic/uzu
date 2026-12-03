@@ -2,6 +2,7 @@
 // Espace Club — Accueil, Présences et Progression (grades). La fiche et la liste des élèves sont dans club-students.tsx.
 // Les boutons sont masqués selon les droits pour la lisibilité ; chaque action est revérifiée par le serveur.
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { shareText, siteUrl } from "@/lib/uzu/native"
 import { Award, CalendarDays, CheckCircle2, ClipboardCheck, Search, Send, TrendingUp, UserPlus, Users } from "lucide-react"
 import type { UzuContext } from "@/lib/uzu/context"
 import { can } from "@/lib/uzu/permissions"
@@ -119,8 +120,7 @@ export function InvitePanel({ code, clubName }: { code: string; clubName: string
   const share = async () => {
     const text = `Rejoins ${clubName || "notre club"} sur UZU : crée ton compte, choisis « Rejoindre un club » et saisis le code ${code}.`
     try {
-      if (navigator.share) { await navigator.share({ title: "UZU", text, url: window.location.origin + "/" }); return }
-      await navigator.clipboard.writeText(text + " " + window.location.origin + "/"); setMsg("Invitation copiée")
+      const r = await shareText({ title: "UZU", text, url: siteUrl("/") }); if (r === "copied") setMsg("Invitation copiée")
     } catch { /* partage annulé */ }
   }
   return <div className="uzu-invite">

@@ -2,6 +2,7 @@
 // Espace Club — Cours (planning et encadrement), Équipe (membres, invitations, rôles, droits, affectations),
 // Contenus (focus tactique, annonce) et Mon académie (informations, code, paramètres, journal d'activité).
 // Toutes les écritures passent par les fonctions serveur ; les droits affichés ici ne servent qu'à l'affichage.
+import { shareText } from "@/lib/uzu/native"
 import { DirClubPanel } from "@/components/uzu/directory"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ArrowLeft, ArrowRight, CalendarOff, CalendarPlus, Check, Flag, ChevronRight, LogOut, Mail, MoreHorizontal, Plus, Send, ShieldCheck } from "lucide-react"
@@ -318,8 +319,8 @@ function InviteLink({ email, url, clubName, onClose }: { email: string; url: str
   const [msg, setMsg] = useState("")
   const txt = `Tu es invité(e) à rejoindre l'équipe de ${clubName || "notre académie"} sur UZU. Ouvre ce lien et connecte-toi avec ${email} (valable 7 jours) : ${url}`
   const share = async () => {
-    try { if (navigator.share) { await navigator.share({ title: "Invitation UZU", text: txt }); return } await navigator.clipboard.writeText(txt); setMsg("Lien copié : colle-le dans ton message") }
-    catch { setMsg("Copie impossible : sélectionne le lien") }
+    const r = await shareText({ title: "Invitation UZU", text: txt })
+    if (r === "copied") setMsg("Lien copié : colle-le dans ton message"); else if (r === "none" && !navigator.share) setMsg("Copie impossible : sélectionne le lien")
   }
   return <section className="panel uzu-panel-col uzu-grid-gap" role="status">
     <div className="section-title"><h2>Invitation prête</h2></div>

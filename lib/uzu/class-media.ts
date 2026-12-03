@@ -2,6 +2,7 @@
 // Class Media : photos et vidéos privées des séances (script uzu-13 + fonction serveur class-media).
 // Le navigateur ne reçoit jamais de lien de stockage pour lire un fichier : il demande un jeton de 15 min
 // (media_ticket), puis la fonction serveur revérifie les droits en base à chaque requête de lecture.
+import { isNative } from "./native"
 import { uzu } from "./client"
 import { SUPABASE_URL } from "./env"
 import { HDR_MSG, detectMime, neutralizeLocation, videoCodec, videoIsHdr10, type MediaMime } from "../../supabase/functions/_shared/media-format"
@@ -55,6 +56,9 @@ export const mediaTicket = (media: string) => rpc<Ticket>("media_ticket", { p_me
 /** Adresse de lecture vidéo : relais du site, sans jeton (ni lien ni chemin de stockage) dans l'adresse.
  *  Le jeton est confié au site, qui le garde dans un cookie HttpOnly limité à cette vidéo (lib/uzu/cm-proxy.ts). */
 export async function videoSrc(media: string, t: Ticket, n: number): Promise<string | null> {
+  // Application iPhone / Android : pas de cookie de site possible depuis l'application ; la vidéo (50 Mo au plus)
+  // est demandée avec le jeton en en-tête, puis lue depuis la mémoire du téléphone, comme les photos.
+  if (isNative()) { const b = await photoBlobUrl(t.token); return b.ok ? b.url : null }
   try {
     const r = await fetch("/api/cm/ticket", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ media, token: t.token, expires_in: t.expires_in }), cache: "no-store", credentials: "same-origin" })
     return r.ok ? `/api/cm/video/${media}?n=${n}` : null
