@@ -1,0 +1,6 @@
+Production ixkewdxtuhxfiodwhhzr, 2/12/2026 (lecture seule)
+Fonctions library_* (8) : library_archive_item,library_context,library_delete_collection,library_review_item,library_save_collection,library_save_item,library_set_disciplines,library_set_hidden
+Règles : uzu_club_lib_coll_select,uzu_club_lib_collitem_select,uzu_club_lib_events_select,uzu_club_lib_hidden_select,uzu_club_lib_items_select,uzu_club_lib_settings_select,uzu_lib_cat_select,uzu_lib_disc_select,uzu_lib_flow_select,uzu_lib_step_select,uzu_lib_steptech_select,uzu_lib_tech_select
+Espaces : videos (privé)
+Données : 0 contenu de club, 70 techniques, 4 enchaînements ; catalogue des droits 16 types (avec library)
+Empreinte fonctions library_* : b8af8bc66507a030146aadab8a418594 ; uzu_perm_catalog : 6c1f767a9a5714d3c04d6a8bfcd5e140

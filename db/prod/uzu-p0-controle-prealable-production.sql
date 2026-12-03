@@ -37,7 +37,13 @@ tabs(t) as (values
     ('public.uzu_platform_admins')),
 c(n, controle, ok, detail) as (
   -- A. Modules absents
-  select 'A1', 'Bibliothèque pas encore installée', to_regclass('public.club_lib_items') is null and to_regclass('public.lib_techniques') is null, ''
+  select 'A1', 'Bibliothèque absente, ou présente au lot A sans aucun contenu de club (état relevé le 2/12/2026)',
+    (to_regclass('public.club_lib_items') is null and to_regclass('public.lib_techniques') is null) or (to_regclass('public.club_lib_items') is not null and to_regprocedure('public.library_review_queue()') is null
+           and to_regclass('public.club_lib_technique_details') is null and to_regclass('public.club_lib_videos') is null
+           and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'library\_%') = 8
+           and query_to_xml('select 1 from public.club_lib_items limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_collections limit 1', false, true, '')::text = ''
+           and query_to_xml('select 1 from public.club_lib_events limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_settings limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_hidden limit 1', false, true, '')::text = ''),
+    case when to_regclass('public.club_lib_items') is null then 'absente' else 'lot A' end
   union all select 'A2', 'Journal des cours pas encore installé', to_regclass('public.class_sessions') is null and to_regprocedure('public.journal_save_session(uuid,jsonb,boolean)') is null, ''
   union all select 'A3', 'Class Media pas encore installé', to_regclass('public.class_media_tickets') is null and not exists (select 1 from storage.buckets where id like 'class-media%'), ''
   union all select 'A5', 'Vidéos de la Bibliothèque (uzu-9b) pas encore installées', to_regclass('public.club_lib_videos') is null, ''
@@ -50,8 +56,10 @@ c(n, controle, ok, detail) as (
     (select count(*) from tabs where to_regclass(t) is not null) = 6,
     coalesce((select string_agg(t, ', ') from tabs where to_regclass(t) is null), '')
   -- C. Éléments existants modifiés par les scripts
-  union all select 'C1', 'Catalogue des droits : 15 types, sans Bibliothèque ni Journal ni mineurs',
-    (select count(*) from jsonb_object_keys(public.uzu_perm_catalog())) = 15 and not (public.uzu_perm_catalog() ?| array['library','class_journal','minor_groups']),
+  union all select 'C1', 'Catalogue des droits : 15 types (ou 16 avec « library » du lot A), sans Journal ni mineurs',
+    ((select count(*) from jsonb_object_keys(public.uzu_perm_catalog())) = 15 and not (public.uzu_perm_catalog() ? 'library')
+      or (select count(*) from jsonb_object_keys(public.uzu_perm_catalog())) = 16 and public.uzu_perm_catalog() ? 'library')
+    and not (public.uzu_perm_catalog() ?| array['class_journal','minor_groups']),
     (select count(*) from jsonb_object_keys(public.uzu_perm_catalog()))::text || ' types'
   union all select 'C2', 'Groupes (academy_sections) : pas encore de colonne « minors »',
     not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'academy_sections' and column_name = 'minors'), ''

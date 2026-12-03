@@ -24,10 +24,15 @@ create table if not exists uzu_deploy.snapshot (
 revoke all on uzu_deploy.snapshot from public, anon, authenticated;
 
 do $$ begin
+  -- La Bibliothèque au lot A, sans aucun contenu de club, est admise (état réel de la production relevé le 2/12/2026)
   if to_regprocedure('public.journal_save_session(uuid,jsonb,boolean)') is not null
-     or to_regclass('public.club_lib_items') is not null
      or to_regclass('public.class_media_tickets') is not null
-     or to_regclass('public.club_lib_videos') is not null then
+     or to_regclass('public.club_lib_videos') is not null
+     or (to_regclass('public.club_lib_items') is not null and not (to_regclass('public.club_lib_items') is not null and to_regprocedure('public.library_review_queue()') is null
+            and to_regclass('public.club_lib_technique_details') is null and to_regclass('public.club_lib_videos') is null
+            and (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'library\_%') = 8
+            and query_to_xml('select 1 from public.club_lib_items limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_collections limit 1', false, true, '')::text = ''
+            and query_to_xml('select 1 from public.club_lib_events limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_settings limit 1', false, true, '')::text = '' and query_to_xml('select 1 from public.club_lib_hidden limit 1', false, true, '')::text = '')) then
     raise exception 'Arrêt : la Bibliothèque, le Journal ou Class Media sont déjà installés. L''instantané doit être pris AVANT le déploiement.';
   end if;
 end $$;
